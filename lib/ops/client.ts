@@ -19,8 +19,23 @@ let installed = false;
 const BENIGN_CLIENT_ERROR =
   /^(?:uncaught\s+)?(?:error:\s*)?resizeobserver loop (?:completed with undelivered notifications|limit exceeded)\.?$/i;
 
+// Browser extensions run their content scripts in the page, so an extension's own
+// uncaught error reaches window.error with a stack that only ever names extension
+// frames. Those are not IsMyTripSafe failures; report only when the stack touches
+// at least one site/app frame. A mixed stack (e.g. extension frame plus a
+// /_next/static chunk) still counts as ours.
+const FOREIGN_ORIGIN = /^(?:chrome-extension|moz-extension|safari-web-extension|chrome):\/\//i;
+const STACK_LOCATION = /(?:[a-z][a-z0-9+.-]*:\/\/|\/)[^\s()'"]+/gi;
+
 export function isBenignClientError(message: string): boolean {
   return BENIGN_CLIENT_ERROR.test(message.trim());
+}
+
+export function isForeignOriginError(text: string | undefined): boolean {
+  if (!text) return false;
+  const locations = text.match(STACK_LOCATION);
+  if (!locations || locations.length === 0) return false;
+  return locations.every((location) => FOREIGN_ORIGIN.test(location));
 }
 
 function send(event: ClientEvent): void {
@@ -60,10 +75,12 @@ export function reportClientError(error: unknown, boundary = "client"): void {
   if (error instanceof Error) {
     const message = error.message || error.name;
     if (isBenignClientError(message)) return;
+    if (isForeignOriginError(error.stack)) return;
     send({ message, stack: error.stack, boundary });
   } else {
     const message = String(error).slice(0, 2_000);
     if (isBenignClientError(message)) return;
+    if (isForeignOriginError(message)) return;
     send({ message, boundary });
   }
 }
