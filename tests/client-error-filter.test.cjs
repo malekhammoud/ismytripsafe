@@ -1,7 +1,7 @@
 require('../scripts/typescript-worker.cjs')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { isBenignClientError, reportClientError } = require('../lib/ops/client.ts')
+const { isBenignClientError, isForeignOriginError, reportClientError } = require('../lib/ops/client.ts')
 
 test('ResizeObserver loop notices are treated as benign browser warnings', () => {
   assert.equal(isBenignClientError('ResizeObserver loop completed with undelivered notifications.'), true)
@@ -32,6 +32,71 @@ test('reportClientError drops ResizeObserver loop notices but sends real failure
 
     reportClientError(new Error('TypeError: real failure'), 'window.error')
     assert.equal(calls.length, 1, 'a real client failure is still reported')
+    assert.equal(calls[0][0], '/api/ops/report')
+  } finally {
+    if (originalWindow === undefined) delete global.window
+    else global.window = originalWindow
+    if (originalFetch === undefined) delete global.fetch
+    else global.fetch = originalFetch
+  }
+})
+
+test('foreign-origin-only stacks are recognised as extension noise', () => {
+  assert.equal(
+    isForeignOriginError(
+      "TypeError: Cannot read properties of undefined (reading 'M_ID')\n" +
+        '    at h (chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js:1:761)\n' +
+        '    at C (chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js:1:1442)',
+    ),
+    true,
+  )
+  assert.equal(isForeignOriginError('    at x (moz-extension://abc/content.js:2:3)'), true)
+  assert.equal(isForeignOriginError('    at x (safari-web-extension://abc/content.js:2:3)'), true)
+  assert.equal(isForeignOriginError('    at x (chrome://extensions/foo.js:2:3)'), true)
+
+  // Stacks with an app/site frame are ours, even when an extension frame is present.
+  assert.equal(
+    isForeignOriginError(
+      "TypeError: Cannot read properties of undefined (reading 'M_ID')\n" +
+        '    at h (chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js:1:761)\n' +
+        '    at PhilippinesPage (/_next/static/chunks/app/[country]/page-abc123.js:1:2)',
+    ),
+    false,
+  )
+  assert.equal(isForeignOriginError('    at h (https://ismytripsafe.com/_next/static/chunks/app.js:1:2)'), false)
+  assert.equal(isForeignOriginError("TypeError: Cannot read properties of undefined (reading 'M_ID')"), false)
+  assert.equal(isForeignOriginError(undefined), false)
+})
+
+test('reportClientError drops extension errors but reports stacks with app frames', () => {
+  const originalWindow = global.window
+  const originalFetch = global.fetch
+  const calls = []
+  global.window = { location: { pathname: '/philippines' } }
+  global.fetch = (...args) => {
+    calls.push(args)
+    return Promise.resolve(new Response(null, { status: 204 }))
+  }
+  try {
+    const extensionError = new Error("Cannot read properties of undefined (reading 'M_ID')")
+    extensionError.stack =
+      "TypeError: Cannot read properties of undefined (reading 'M_ID')\n" +
+      '    at h (chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js:1:761)\n' +
+      '    at C (chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js:1:1442)'
+    reportClientError(extensionError, 'window.error')
+    reportClientError(
+      'TypeError: Cannot read properties of undefined (reading \'M_ID\') at h (chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js:1:761)',
+      'unhandledrejection',
+    )
+    assert.equal(calls.length, 0, 'extension-origin errors never reach /api/ops/report')
+
+    const mixedError = new Error('TypeError: real failure inside a Next chunk')
+    mixedError.stack =
+      "TypeError: real failure inside a Next chunk\n" +
+      '    at h (chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js:1:761)\n' +
+      '    at PhilippinesPage (/_next/static/chunks/app/[country]/page-abc123.js:1:2)'
+    reportClientError(mixedError, 'window.error')
+    assert.equal(calls.length, 1, 'a stack containing an app frame is still reported')
     assert.equal(calls[0][0], '/api/ops/report')
   } finally {
     if (originalWindow === undefined) delete global.window
