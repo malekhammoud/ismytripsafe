@@ -19,8 +19,34 @@ let installed = false;
 const BENIGN_CLIENT_ERROR =
   /^(?:uncaught\s+)?(?:error:\s*)?resizeobserver loop (?:completed with undelivered notifications|limit exceeded)\.?$/i;
 
+// Cross-origin scripts without CORS headers surface as the opaque message
+// `Script error.` with `event.error === null` and no filename, line, or stack.
+// Never synthesize an Error from it: the new stack would point at this
+// reporter's own chunk and re-badge a third-party failure as a site error.
+const MASKED_CROSS_ORIGIN_ERROR = /^(?:uncaught\s+)?script error\.?$/i;
+const SITE_CHUNK_STACK = /\/_next\/static\//;
+
 export function isBenignClientError(message: string): boolean {
   return BENIGN_CLIENT_ERROR.test(message.trim());
+}
+
+function isSameOriginScript(filename: string): boolean {
+  if (filename.length === 0) return false;
+  const origin = typeof window === "undefined" ? undefined : window.location?.origin;
+  // A protocol-relative `//host/path` is cross-origin unless the host matches.
+  if (typeof origin !== "string" || origin.length === 0) {
+    return filename.startsWith("/") && !filename.startsWith("//");
+  }
+  try {
+    return new URL(filename, origin).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+export function isMaskedCrossOriginError(message: string, filename = "", stack = ""): boolean {
+  if (!MASKED_CROSS_ORIGIN_ERROR.test(message.trim())) return false;
+  return !isSameOriginScript(filename) && !SITE_CHUNK_STACK.test(stack);
 }
 
 function send(event: ClientEvent): void {
@@ -56,14 +82,16 @@ function send(event: ClientEvent): void {
   }).catch(() => {});
 }
 
-export function reportClientError(error: unknown, boundary = "client"): void {
+export function reportClientError(error: unknown, boundary = "client", filename = ""): void {
   if (error instanceof Error) {
     const message = error.message || error.name;
     if (isBenignClientError(message)) return;
+    if (isMaskedCrossOriginError(message, filename, error.stack)) return;
     send({ message, stack: error.stack, boundary });
   } else {
     const message = String(error).slice(0, 2_000);
     if (isBenignClientError(message)) return;
+    if (isMaskedCrossOriginError(message, filename)) return;
     send({ message, boundary });
   }
 }
@@ -72,9 +100,20 @@ export function installClientReporter(): void {
   if (installed || typeof window === "undefined") return;
   installed = true;
   window.addEventListener("error", (event) => {
-    reportClientError(event.error instanceof Error ? event.error : new Error(event.message), "window.error");
+    const filename = typeof event.filename === "string" ? event.filename : "";
+    if (event.error instanceof Error) {
+      reportClientError(event.error, "window.error", filename);
+      return;
+    }
+    // Do not fabricate an Error from an opaque ErrorEvent: its synthetic stack
+    // would blame one of our own chunks for a foreign script's failure.
+    const message = typeof event.message === "string" ? event.message : "";
+    if (message.length === 0 || isMaskedCrossOriginError(message, filename)) return;
+    reportClientError(message, "window.error", filename);
   });
   window.addEventListener("unhandledrejection", (event) => {
-    reportClientError(event.reason instanceof Error ? event.reason : new Error(String(event.reason)), "unhandledrejection");
+    // Pass the reason through as-is: wrapping a non-Error reason in a new Error
+    // would attach one of our own chunk stacks to an opaque third-party failure.
+    reportClientError(event.reason, "unhandledrejection");
   });
 }
