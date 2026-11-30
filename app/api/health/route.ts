@@ -48,7 +48,7 @@ export async function GET(request: Request): Promise<Response> {
   const checks = {
     reportsDir: reports,
     refdata,
-    researchConfigured: (process.env.OPENROUTER_API_KEY ?? process.env.OPENROUTER_KEY ?? "").length > 0,
+    researchConfigured: (process.env.OPENROUTER_API_KEY ?? process.env.OPENROUTER_KEY ?? process.env.CLAUDE_CODE_OAUTH_TOKEN ?? "").length > 0,
   };
   const ok = reports && refdata;
   return NextResponse.json(
