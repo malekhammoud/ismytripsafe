@@ -1,13 +1,14 @@
 import "./planmytrip-rail.css"
 
 /**
- * Side-rail cross-sell for PlanMyTrip.health.
+ * PlanMyTrip.health cross-sell for IsMyTripSafe reports.
  *
  * Inputs: the report's city/country and the report kind.
- * Outputs: a fixed right-rail advertisement, visible only where the report
- *          layout has unused side space, linked to the matching PlanMyTrip signup.
- * Invariants: hidden on narrow screens; no health profile, query string, or personal
- * data is sent in the URL beyond the destination the reader is already viewing.
+ * Outputs: a fixed right rail where the layout has spare side space, and an
+ * inline card on narrow screens where that rail is hidden. Both link to the
+ * matching PlanMyTrip signup.
+ * Invariants: no health profile, query string, or personal data is sent in the
+ * URL beyond the destination the reader is already viewing.
  */
 
 export interface PlanMyTripRailProps {
@@ -35,21 +36,25 @@ function displayCity(city: string): string {
   return clean.length > 26 ? `${clean.slice(0, 24).trimEnd()}…` : clean
 }
 
-export function PlanMyTripRail({
-  city,
-  country,
-  context = "city",
-  placement,
-}: PlanMyTripRailProps) {
+function railCopy(city: string, context: "city" | "country" | "nightlife") {
   const place = displayCity(city)
-  const shortPlace = city.trim().length <= 12
   const headline =
     context === "nightlife"
       ? "You checked the night. Now plan the day."
       : context === "country"
         ? "You checked the country. Now pace the trip."
         : "You checked the risk. Now pace the trip."
-  const cta = shortPlace ? `Plan my ${place} trip` : "Plan my trip"
+  const cta = city.trim().length <= 12 ? `Plan my ${place} trip` : "Plan my trip"
+  return { place, headline, cta }
+}
+
+export function PlanMyTripRail({
+  city,
+  country,
+  context = "city",
+  placement,
+}: PlanMyTripRailProps) {
+  const { headline, cta } = railCopy(city, context)
 
   return (
     <aside
@@ -58,7 +63,7 @@ export function PlanMyTripRail({
     >
       <p className="pmt-rail-kicker">Advertisement · PlanMyTrip.health</p>
       <p className="pmt-rail-sister">From the team at IsMyTripSafe</p>
-      <p className="pmt-rail-city">{place}</p>
+      <p className="pmt-rail-city">{displayCity(city)}</p>
       <p className="pmt-rail-headline">{headline}</p>
       <p className="pmt-rail-copy">
         A day-by-day plan with walking ceilings, scheduled recovery, and a safety envelope,
@@ -87,5 +92,52 @@ export function PlanMyTripRail({
       </a>
       <p className="pmt-rail-fine">Planning aid only. Not medical advice.</p>
     </aside>
+  )
+}
+
+/**
+ * Narrow-screen version of the same cross-sell. Rendered inside the report
+ * document so it follows the reader's place in the story; CSS hides it as soon
+ * as the fixed rail has room (1280px, or 1400px on nightlife reports).
+ */
+export function PlanMyTripInline({
+  city,
+  country,
+  context = "city",
+  placement,
+}: PlanMyTripRailProps) {
+  const { place, headline, cta } = railCopy(city, context)
+  const surface = `${placement}_mobile`
+
+  return (
+    <section
+      className={`pmt-inline ${context === "nightlife" ? "pmt-inline--night" : ""}`}
+      aria-label="Advertisement for PlanMyTrip.health, a health-aware trip planner"
+    >
+      <p className="pmt-rail-kicker">Advertisement · PlanMyTrip.health</p>
+      <p className="pmt-inline-place">For {place}</p>
+      <p className="pmt-inline-headline">{headline}</p>
+      <p className="pmt-rail-copy">
+        A day-by-day plan with walking ceilings, scheduled recovery, and a safety envelope,
+        built around your health.
+      </p>
+      <a
+        className="pmt-rail-cta"
+        href={railHref(city, country, placement)}
+        data-cta="planmytrip"
+        data-surface={surface}
+      >
+        {cta}
+      </a>
+      <a
+        className="pmt-rail-learn"
+        href={railHref(city, country, placement, true)}
+        data-cta="planmytrip_learn"
+        data-surface={surface}
+      >
+        See how it works →
+      </a>
+      <p className="pmt-rail-fine">Planning aid only. Not medical advice.</p>
+    </section>
   )
 }

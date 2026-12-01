@@ -1,8 +1,9 @@
 /*
- * PlanMyTrip.health side rail.
+ * PlanMyTrip.health cross-sell.
  * The report column is 640px inside a 896px shell; on wide screens the right
- * margin is empty. The rail lives there only when it fits and never covers the
- * reading column. Hidden on phones and tablets.
+ * margin is empty, so the fixed rail lives there. On phones and tablets there
+ * is no spare margin, so the inline card carries the same message inside the
+ * report document. Exactly one of the two is visible at any viewport width.
  */
 
 .pmt-rail {
@@ -311,5 +312,80 @@
 
   .pmt-rail--night .pmt-rail-city {
     font-size: 27px;
+  }
+}
+
+/* Narrow-screen inline card. It sits in the reading column, after the part of
+ * the report the reader just finished, and reuses the rail's type and button. */
+.pmt-inline {
+  display: block;
+  margin: 28px 0;
+  padding: 19px 18px 17px;
+  border: 1px solid rgba(255, 248, 236, 0.2);
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff8ec;
+  box-shadow: var(--shadow-float);
+  text-align: left;
+}
+
+.pmt-inline--night {
+  background: var(--night);
+  color: #fff9ed;
+}
+
+.pmt-inline::before {
+  content: "";
+  display: block;
+  width: 34px;
+  height: 3px;
+  margin-bottom: 12px;
+  background: var(--orange);
+}
+
+.pmt-inline-place {
+  margin: 10px 0 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--orange-bright);
+}
+
+.pmt-inline-headline {
+  margin: 7px 0 0;
+  font-family: var(--font-display);
+  font-size: 23px;
+  line-height: 1.14;
+  letter-spacing: -0.015em;
+}
+
+.pmt-inline .pmt-rail-copy {
+  margin-top: 9px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.pmt-inline .pmt-rail-cta {
+  margin-top: 15px;
+  min-height: 46px;
+}
+
+.pmt-inline .pmt-rail-learn {
+  margin-top: 3px;
+  min-height: 38px;
+}
+
+/* Hand over to the fixed rail at the same widths where it becomes visible. */
+@media (min-width: 1280px) {
+  .pmt-inline:not(.pmt-inline--night) {
+    display: none;
+  }
+}
+
+@media (min-width: 1400px) {
+  .pmt-inline--night {
+    display: none;
   }
 }

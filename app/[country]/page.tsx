@@ -31,7 +31,7 @@ import {
   type Crumb,
 } from "@/components/seo/shared"
 import { TrafficReport } from "@/components/report/TrafficReport"
-import { PlanMyTripRail } from "@/components/planmytrip/PlanMyTripRail"
+import { PlanMyTripInline, PlanMyTripRail } from "@/components/planmytrip/PlanMyTripRail"
 import { wikimediaThumb } from "@/lib/photos"
 import type { SafetySignal } from "@/lib/types"
 import { ArrowRight, SlidersHorizontal } from "lucide-react"
@@ -288,6 +288,13 @@ export default async function CountryHubPage({
           <p className="mt-1.5 text-[0.8rem] text-[var(--ink-faint)]">
             {hub.region} · Updated <time dateTime={hub.updatedAt}>{humanDate(hub.updatedAt)}</time>
           </p>
+
+          {/* Narrow screens get the same cross-sell inline; the fixed rail is hidden there. */}
+          <PlanMyTripInline
+            city={hub.country}
+            context="country"
+            placement="country_report_rail"
+          />
 
           {/* Country-level full report when one was generated */}
           {countryReport && (

@@ -41,17 +41,20 @@ The Nightlife Report feature is now on both `main` and `origin/beta`: pages at `
 ## PlanMyTrip cross-sell rail
 
 `components/planmytrip/PlanMyTripRail.tsx` is the sister-site funnel to PlanMyTrip.health. It
-renders a fixed right rail on city safety reports, country hubs, and published nightlife
-reports. City and country reports show it at `min-width: 1280px`; nightlife reports show a
-compact rail at `min-width: 1400px` and the full rail at `min-width: 1600px`, because their
-content shell is wider. It is hidden on phones and tablets, so it never competes with the report
-or the orange personalize action.
+exports two views of the same ad: `PlanMyTripRail`, a fixed right rail rendered before `<main>`
+on city safety reports, country hubs, and published nightlife reports; and `PlanMyTripInline`,
+a compact card rendered inside the report document. City and country reports show the fixed rail
+at `min-width: 1280px`; nightlife reports show a compact rail at `min-width: 1400px` and the full
+rail at `min-width: 1600px`, because their content shell is wider. The inline card is visible
+below those widths and hidden at or above them, so exactly one view is visible at any width.
+Phones and tablets see the cross-sell inside the reading column, after the report section the
+reader just finished; it never competes with the orange personalize action.
 
 The card names the report's city/country and links to
 `https://planmytrip.health/sign-up?redirect_url=...` with the destination return path plus
 `utm_source=ismytripsafe`; the "See how it works" link goes to the PlanMyTrip landing page.
 PlanMyTrip's root reads `?destination=` and prefills onboarding after sign-up. Ad anchors carry
-`data-cta="planmytrip"` / `planmytrip_learn` and `data-surface`, so the PostHog CTA listener and
-stored outbound-click event measure the funnel. No health profile, query string, or free text is
-added to analytics.
+`data-cta="planmytrip"` / `planmytrip_learn` and `data-surface`; the inline view suffixes its
+surface with `_mobile` so PostHog can separate the two. No health profile, query string, or free
+text is added to analytics.
 
