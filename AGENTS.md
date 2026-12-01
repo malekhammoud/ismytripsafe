@@ -55,6 +55,7 @@ The card names the report's city/country and links to
 `utm_source=ismytripsafe`; the "See how it works" link goes to the PlanMyTrip landing page.
 PlanMyTrip's root reads `?destination=` and prefills onboarding after sign-up. Ad anchors carry
 `data-cta="planmytrip"` / `planmytrip_learn` and `data-surface`; the inline view suffixes its
-surface with `_mobile` so PostHog can separate the two. No health profile, query string, or free
-text is added to analytics.
+surface and `utm_content` with `_mobile` and uses `utm_medium=inline_card`, so PostHog and
+PlanMyTrip can separate mobile clicks from the fixed rail. No health profile, query string, or
+free text is added to analytics.
 

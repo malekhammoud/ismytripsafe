@@ -18,11 +18,17 @@ export interface PlanMyTripRailProps {
   placement: string
 }
 
-function railHref(city: string, country: string | undefined, placement: string, home = false): string {
+function railHref(
+  city: string,
+  country: string | undefined,
+  placement: string,
+  home = false,
+  medium = "side_rail",
+): string {
   const destination = country && country !== city ? `${city}, ${country}` : city
   const params = new URLSearchParams({
     utm_source: "ismytripsafe",
-    utm_medium: "side_rail",
+    utm_medium: medium,
     utm_campaign: "planmytrip_crosssell",
     utm_content: placement,
   })
@@ -123,7 +129,7 @@ export function PlanMyTripInline({
       </p>
       <a
         className="pmt-rail-cta"
-        href={railHref(city, country, placement)}
+        href={railHref(city, country, surface, false, "inline_card")}
         data-cta="planmytrip"
         data-surface={surface}
       >
@@ -131,7 +137,7 @@ export function PlanMyTripInline({
       </a>
       <a
         className="pmt-rail-learn"
-        href={railHref(city, country, placement, true)}
+        href={railHref(city, country, surface, true, "inline_card")}
         data-cta="planmytrip_learn"
         data-surface={surface}
       >
