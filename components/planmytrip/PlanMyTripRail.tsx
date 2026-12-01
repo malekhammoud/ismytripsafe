@@ -65,9 +65,9 @@ export function PlanMyTripRail({
   return (
     <aside
       className={`pmt-rail ${context === "nightlife" ? "pmt-rail--night" : ""}`}
-      aria-label="Advertisement for PlanMyTrip.health, a health-aware trip planner"
+      aria-label="PlanMyTrip.health, a health-aware trip planner"
     >
-      <p className="pmt-rail-kicker">Advertisement · PlanMyTrip.health</p>
+      <p className="pmt-rail-kicker">PlanMyTrip.health</p>
       <p className="pmt-rail-sister">From the team at IsMyTripSafe</p>
       <p className="pmt-rail-city">{displayCity(city)}</p>
       <p className="pmt-rail-headline">{headline}</p>
@@ -118,9 +118,9 @@ export function PlanMyTripInline({
   return (
     <section
       className={`pmt-inline ${context === "nightlife" ? "pmt-inline--night" : ""}`}
-      aria-label="Advertisement for PlanMyTrip.health, a health-aware trip planner"
+      aria-label="PlanMyTrip.health, a health-aware trip planner"
     >
-      <p className="pmt-rail-kicker">Advertisement · PlanMyTrip.health</p>
+      <p className="pmt-rail-kicker">PlanMyTrip.health</p>
       <p className="pmt-inline-place">For {place}</p>
       <p className="pmt-inline-headline">{headline}</p>
       <p className="pmt-rail-copy">
