@@ -26,6 +26,12 @@ const BENIGN_CLIENT_ERROR =
 // These are not IsMyTripSafe failures and must never be reported.
 const BENIGN_WALLET_INJECTION = /window\.ethereum|selectedAddress/i;
 
+// A cross-origin script with no CORS headers throws from a script the browser
+// refuses to expose: window.error delivers `error === null` and the placeholder
+// message "Script error." with no stack, filename, or line number. Nothing in it
+// can be attributed to this site, so it must never be reported.
+const OPAQUE_SCRIPT_ERROR = /^(?:uncaught\s+)?(?:error:\s*)?script error\.?$/i;
+
 // Browser extensions run their content scripts in the page, so an extension's own
 // uncaught error reaches window.error with a stack that only ever names extension
 // frames. Those are not IsMyTripSafe failures; report only when the stack touches
@@ -34,9 +40,17 @@ const BENIGN_WALLET_INJECTION = /window\.ethereum|selectedAddress/i;
 const FOREIGN_ORIGIN = /^(?:chrome-extension|moz-extension|safari-web-extension|chrome):\/\//i;
 const STACK_LOCATION = /(?:[a-z][a-z0-9+.-]*:\/\/|\/)[^\s()'"]+/gi;
 
+export function isOpaqueScriptError(message: string): boolean {
+  return OPAQUE_SCRIPT_ERROR.test(message.trim());
+}
+
 export function isBenignClientError(message: string): boolean {
   const trimmed = message.trim();
-  return BENIGN_CLIENT_ERROR.test(trimmed) || BENIGN_WALLET_INJECTION.test(trimmed);
+  return (
+    BENIGN_CLIENT_ERROR.test(trimmed) ||
+    BENIGN_WALLET_INJECTION.test(trimmed) ||
+    isOpaqueScriptError(trimmed)
+  );
 }
 
 export function isForeignOriginError(text: string | undefined): boolean {
@@ -102,9 +116,27 @@ export function installClientReporter(): void {
   if (installed || typeof window === "undefined") return;
   installed = true;
   window.addEventListener("error", (event) => {
-    reportClientError(event.error instanceof Error ? event.error : new Error(event.message), "window.error");
+    if (event.error instanceof Error) {
+      reportClientError(event.error, "window.error");
+      return;
+    }
+    // Never synthesise an Error for a non-Error throw: `new Error(event.message)`
+    // here would stamp the reporter's own stack onto it, so opaque cross-origin
+    // noise would look like a first-party failure. Report the message with its
+    // source location instead and let the filters decide.
+    const message = typeof event.message === "string" ? event.message : String(event.error ?? "");
+    if (message.trim().length === 0 || isBenignClientError(message)) return;
+    const location =
+      typeof event.filename === "string" && event.filename.length > 0
+        ? ` (${event.filename}:${event.lineno ?? 0}:${event.colno ?? 0})`
+        : "";
+    reportClientError(`${message}${location}`, "window.error");
   });
   window.addEventListener("unhandledrejection", (event) => {
-    reportClientError(event.reason instanceof Error ? event.reason : new Error(String(event.reason)), "unhandledrejection");
+    // Same rule as above: no fabricated stacks for non-Error rejections.
+    reportClientError(
+      event.reason instanceof Error ? event.reason : String(event.reason),
+      "unhandledrejection",
+    );
   });
 }
