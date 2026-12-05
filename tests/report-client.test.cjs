@@ -4,6 +4,7 @@ require('../scripts/typescript-worker.cjs')
 // editing the manifest.
 require('./home-heading.test.cjs')
 require('./seo-metadata-overrides.test.cjs')
+require('./seo-destinations-metadata.test.cjs')
 require('./client-error-filter.test.cjs')
 require('./client-ethereum-injection.test.cjs')
 require('./third-party-loader.test.cjs')
