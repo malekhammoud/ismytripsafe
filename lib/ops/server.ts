@@ -5,6 +5,12 @@
  * bodies, cookies, or query strings.
  */
 
+import {
+  isBenignClientError,
+  isForeignOriginError,
+  isOpaqueScriptError,
+} from "./error-filters";
+
 interface OpsEvent {
   source: string;
   severity?: "critical" | "error" | "warning" | "info";
@@ -22,6 +28,53 @@ const TOKEN = process.env.OPS_INGEST_TOKEN ?? "";
 const ENABLED = process.env.OPS_REPORTING !== "0" && TOKEN.length > 0;
 const seen = new Map<string, number>();
 let installed = false;
+let intakeFilterInstalled = false;
+
+const EVENTS_SUFFIX = "/api/v1/events";
+
+function isNoiseIntakeBody(body: unknown): boolean {
+  if (typeof body !== "string") return false;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  if (payload === null || typeof payload !== "object") return false;
+  const source = payload as Record<string, unknown>;
+  // Only browser-intake events; server-side reports keep flowing untouched.
+  if (source.source !== "client") return false;
+  const message = typeof source.message === "string" ? source.message : "";
+  const stack = typeof source.stack === "string" ? source.stack : "";
+  return (
+    isOpaqueScriptError(message) ||
+    isBenignClientError(message) ||
+    isForeignOriginError(message) ||
+    isForeignOriginError(stack)
+  );
+}
+
+/**
+ * The browser intake route forwards any message it receives, so a tab still
+ * running the pre-filter reporter can keep filing opaque cross-origin
+ * "Script error." noise. Wrap fetch at the process boundary so those payloads
+ * never reach the control plane, whatever bundle produced them.
+ */
+export function installOpsIntakeFilter(): void {
+  if (intakeFilterInstalled || typeof globalThis.fetch !== "function") return;
+  intakeFilterInstalled = true;
+  const original = globalThis.fetch;
+  globalThis.fetch = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith(EVENTS_SUFFIX) && isNoiseIntakeBody(init?.body)) {
+      return new Response(null, { status: 204 });
+    }
+    return original(input, init);
+  };
+}
 
 function keyOf(event: OpsEvent): string {
   return `${event.source}|${event.route ?? ""}|${event.message.slice(0, 300)}`.slice(0, 500);
@@ -61,6 +114,7 @@ export function reportServerEvent(event: OpsEvent): void {
 export function installServerHooks(): void {
   if (installed || typeof process === "undefined") return;
   installed = true;
+  installOpsIntakeFilter();
   process.on("uncaughtExceptionMonitor", (error) => {
     reportServerEvent({
       source: "process.uncaughtException",
