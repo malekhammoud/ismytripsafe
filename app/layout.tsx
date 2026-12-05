@@ -5,6 +5,7 @@ import { Azeret_Mono } from "next/font/google"
 import { SITE_URL } from "@/lib/site"
 import { BetaRibbon, IS_BETA } from "@/components/beach/BetaRibbon"
 import { AnalyticsPageview } from "@/components/AnalyticsPageview"
+import { ThirdPartyLoader } from "@/components/ThirdPartyLoader"
 import "./globals.css"
 
 // Three faces, and each one has a job it never leaves.
@@ -71,6 +72,11 @@ export const metadata: Metadata = {
     : { index: true, follow: true },
 }
 
+// TravelPayouts Drive monetization loader (emrldtp.cc) lives in
+// lib/third-party-loader.ts and is armed by <ThirdPartyLoader/> inside <body>.
+// It must never append its <script> before hydration: Next hydrates the whole
+// document, so a mid-hydration append to <head> is an unexpected node in the
+// positional walk and surfaces as a React #418 mismatch on report pages.
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -81,40 +87,8 @@ export default function RootLayout({
       lang="en"
       className={`${display.variable} ${text.variable} ${mono.variable} h-full antialiased`}
     >
-      {/* TravelPayouts Drive monetization loader — the exact snippet supplied
-          by the network: an async self-appending <script> for emrldtp.cc.
-          Remove this <script> block to turn it off.
-
-          It used to append that script during head parse, so a third-party
-          download and its main-thread work raced the hero image, the fonts
-          and hydration. It now waits for the page's `load` event and an idle
-          slot — or for the first real interaction, whichever comes first. */}
-      <script
-        dangerouslySetInnerHTML={{
-          __html: `(function () {
-  var loaded = false;
-  function load() {
-    if (loaded) return;
-    loaded = true;
-    var script = document.createElement("script");
-    script.async = 1;
-    script.setAttribute("data-cmp-ab","2");
-    script.src = 'https://emrldtp.cc/NTgzNjQ3.js?t=583647';
-    document.head.appendChild(script);
-  }
-  function arm() {
-    if ("requestIdleCallback" in window) requestIdleCallback(load, { timeout: 5000 });
-    else setTimeout(load, 4000);
-  }
-  if (document.readyState === "complete") arm();
-  else window.addEventListener("load", arm, { once: true });
-  ["pointerdown", "keydown", "scroll"].forEach(function (event) {
-    window.addEventListener(event, load, { once: true, passive: true });
-    });
-})();`,
-        }}
-      />
       <body className="min-h-full">
+        <ThirdPartyLoader />
         <AnalyticsPageview />
         <BetaRibbon />
         {children}
