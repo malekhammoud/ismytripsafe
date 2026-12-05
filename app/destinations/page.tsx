@@ -3,6 +3,7 @@ import Link from "next/link"
 import { getGlobePayload } from "@/lib/globe-data"
 import { absUrl, humanDate } from "@/lib/site"
 import { breadcrumbNode, graph, organizationNode, websiteNode } from "@/lib/seo/jsonld"
+import { destinationsMetadata } from "@/lib/seo/destinations-metadata"
 import { Breadcrumbs, SectionHeading, SeoFooter, SiteHeader } from "@/components/seo/shared"
 import { GlobeExplorer } from "@/components/globe/GlobeExplorer"
 
@@ -10,12 +11,12 @@ export const revalidate = 120
 
 export async function generateMetadata(): Promise<Metadata> {
   const year = new Date().getFullYear()
+  const { title, description } = destinationsMetadata({ year })
   return {
-    title: `The Safety Globe ${year} — Every Destination, Scored`,
-    description:
-      `Spin the globe and open any country. ${year} travel safety scores for every destination we've ` +
-      "researched, built from official advisories, crime and governance data, live environmental feeds " +
-      "and AI field research.",
+    // The description is kept to 140–160 characters so search engines show it
+    // whole: the previous copy ran past 200 and lost its point in the snippet.
+    title,
+    description,
     alternates: { canonical: "/destinations" },
   }
 }
