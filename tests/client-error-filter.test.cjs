@@ -1,13 +1,22 @@
 require('../scripts/typescript-worker.cjs')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { isBenignClientError, isForeignOriginError, reportClientError } = require('../lib/ops/client.ts')
+const { isBenignClientError, isForeignOriginError, reportClientError, installClientReporter } = require('../lib/ops/client.ts')
 
 test('ResizeObserver loop notices are treated as benign browser warnings', () => {
   assert.equal(isBenignClientError('ResizeObserver loop completed with undelivered notifications.'), true)
   assert.equal(isBenignClientError('ResizeObserver loop limit exceeded'), true)
   assert.equal(isBenignClientError('Uncaught Error: ResizeObserver loop completed with undelivered notifications.'), true)
   assert.equal(isBenignClientError('Error: ResizeObserver loop limit exceeded.'), true)
+})
+
+test('opaque cross-origin "Script error." placeholders are treated as benign', () => {
+  assert.equal(isBenignClientError('Script error.'), true)
+  assert.equal(isBenignClientError('Script error'), true)
+  assert.equal(isBenignClientError('Uncaught Error: Script error.'), true)
+  assert.equal(isBenignClientError('Error: Script error'), true)
+  // Only the exact placeholder is opaque; real messages that mention it are not.
+  assert.equal(isBenignClientError('Script error. TypeError: real failure'), false)
 })
 
 test('real client errors are still reportable', () => {
@@ -32,6 +41,69 @@ test('reportClientError drops ResizeObserver loop notices but sends real failure
 
     reportClientError(new Error('TypeError: real failure'), 'window.error')
     assert.equal(calls.length, 1, 'a real client failure is still reported')
+    assert.equal(calls[0][0], '/api/ops/report')
+
+    reportClientError(new Error('Script error.'), 'window.error')
+    reportClientError('Script error.', 'unhandledrejection')
+    assert.equal(calls.length, 1, 'the opaque cross-origin placeholder never reaches /api/ops/report')
+  } finally {
+    if (originalWindow === undefined) delete global.window
+    else global.window = originalWindow
+    if (originalFetch === undefined) delete global.fetch
+    else global.fetch = originalFetch
+  }
+})
+
+test('installClientReporter drops opaque cross-origin errors from window.error', () => {
+  const originalWindow = global.window
+  const originalFetch = global.fetch
+  const calls = []
+  const handlers = {}
+  global.window = {
+    location: { pathname: '/united-arab-emirates/abu-dhabi' },
+    addEventListener: (type, handler) => {
+      handlers[type] = handler
+    },
+  }
+  global.fetch = (...args) => {
+    calls.push(args)
+    return Promise.resolve(new Response(null, { status: 204 }))
+  }
+  try {
+    installClientReporter()
+    assert.equal(typeof handlers.error, 'function')
+
+    // The browser withholds the Error object for a cross-origin throw, so the
+    // handler must not fabricate one whose stack points at the reporter itself.
+    handlers.error({ error: null, message: 'Script error.', filename: '', lineno: 0, colno: 0 })
+    handlers.error({
+      error: null,
+      message: 'Script error.',
+      filename: 'https://emrldtp.cc/NTgzNjQ3.js',
+      lineno: 1,
+      colno: 33743,
+    })
+    assert.equal(calls.length, 0, 'opaque cross-origin errors never reach /api/ops/report')
+
+    // A non-Error throw from an extension frame is still foreign-origin noise.
+    handlers.error({
+      error: null,
+      message: "Cannot read properties of undefined (reading 'M_ID')",
+      filename: 'chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js',
+      lineno: 1,
+      colno: 761,
+    })
+    assert.equal(calls.length, 0, 'extension-origin window.error noise is dropped')
+
+    // Real first-party failures keep flowing through window.error.
+    handlers.error({
+      error: new TypeError('window.error real failure'),
+      message: 'Uncaught TypeError: window.error real failure',
+      filename: '/_next/static/chunks/app.js',
+      lineno: 1,
+      colno: 2,
+    })
+    assert.equal(calls.length, 1, 'a real window.error failure is still reported')
     assert.equal(calls[0][0], '/api/ops/report')
   } finally {
     if (originalWindow === undefined) delete global.window
