@@ -382,9 +382,11 @@ interface Props {
   heroHeading?: "h1" | "h2"
   /** Canonical permanent URL for this report — shown in the footer when set. */
   permalink?: string | null
+  /** Narrow-screen cross-sell rendered after the verdict hero, before the detail sections. */
+  mobileCrossSell?: ReactNode
 }
 
-export function TrafficReport({ bundle, images, intel, profile = null, prose, searchQueries, loading, generatedAt, heroHeading = "h1", permalink = null }: Props) {
+export function TrafficReport({ bundle, images, intel, profile = null, prose, searchQueries, loading, generatedAt, heroHeading = "h1", permalink = null, mobileCrossSell = null }: Props) {
   const safety = bundle.safety
   const geo = bundle.geo
   const flag = bundle.country?.flag
@@ -588,6 +590,14 @@ export function TrafficReport({ bundle, images, intel, profile = null, prose, se
           <ScorePyramid categories={categories} />
         </div>
       </section>
+
+      {/* On phones the fixed rail is hidden. Place the cross-sell directly
+          after the verdict, where the reader has the answer but has not yet
+          scrolled through the evidence sections. CSS hides it again as soon
+          as the rail has room. */}
+      {mobileCrossSell !== null && (
+        <div className="px-5 pb-1 sm:px-9">{mobileCrossSell}</div>
+      )}
 
       {/* written for you — only when the traveller answered "who's going?",
           and only once the research it draws on has landed */}

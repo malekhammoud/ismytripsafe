@@ -285,16 +285,16 @@ export default async function CityReportPage({
               loading={false}
               generatedAt={humanDate(report.cachedAt)}
               heroHeading="h2"
+              mobileCrossSell={
+                <PlanMyTripInline
+                  city={meta.city}
+                  country={meta.country}
+                  context="city"
+                  placement="city_report_rail"
+                />
+              }
             />
           </div>
-
-          {/* Narrow screens get the same cross-sell inline; the fixed rail is hidden there. */}
-          <PlanMyTripInline
-            city={meta.city}
-            country={meta.country}
-            context="city"
-            placement="city_report_rail"
-          />
 
           {/* Continuation document — sections 06+ in the same dossier style */}
           <div className="mt-8">
