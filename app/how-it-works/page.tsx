@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Mail, ShieldCheck } from "lucide-react"
 import { absUrl, monthYear } from "@/lib/site"
+import { HOW_IT_WORKS_DESCRIPTION } from "@/lib/seo/how-it-works-metadata"
 import { breadcrumbNode, graph, organizationNode, websiteNode } from "@/lib/seo/jsonld"
 import { StoplightStrip } from "@/components/home/StoplightStrip"
 import { Breadcrumbs, SeoFooter, SiteHeader } from "@/components/seo/shared"
@@ -11,8 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const year = new Date().getFullYear()
   return {
     title: `How to Use IsMyTripSafe (${year}) — Reading Your Travel Safety Report`,
-    description:
-      "How to read an IsMyTripSafe report: what the headline rating means, what sits behind it, the green/yellow/red stoplight, how the score is built from real databases, and why it beats asking a chatbot.",
+    description: HOW_IT_WORKS_DESCRIPTION,
     alternates: { canonical: "/how-it-works" },
     openGraph: {
       title: `How to use IsMyTripSafe (${year})`,
