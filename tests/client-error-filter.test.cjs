@@ -113,6 +113,45 @@ test('installClientReporter drops opaque cross-origin errors from window.error',
   }
 })
 
+test('extension messaging failures are treated as benign third-party noise', () => {
+  assert.equal(isBenignClientError('Invalid call to runtime.sendMessage(). Tab not found.'), true)
+  assert.equal(isBenignClientError('Error: Invalid call to runtime.sendMessage(). Tab not found.'), true)
+  assert.equal(isBenignClientError('Uncaught Error: Invalid call to runtime.sendMessage(). Tab not found.'), true)
+  assert.equal(isBenignClientError('Extension context invalidated.'), true)
+  assert.equal(isBenignClientError('The message port closed before a response was received.'), true)
+  // Real failures that merely mention messaging are still reportable.
+  assert.equal(isBenignClientError('TypeError: Cannot read properties of undefined (reading \'sendMessage\')'), false)
+})
+
+test('reportClientError drops runtime.sendMessage noise but sends real failures', () => {
+  const originalWindow = global.window
+  const originalFetch = global.fetch
+  const calls = []
+  global.window = { location: { pathname: '/indonesia/jakarta' } }
+  global.fetch = (...args) => {
+    calls.push(args)
+    return Promise.resolve(new Response(null, { status: 204 }))
+  }
+  try {
+    reportClientError(new Error('Invalid call to runtime.sendMessage(). Tab not found.'), 'window.error')
+    reportClientError('Invalid call to runtime.sendMessage(). Tab not found.', 'window.error')
+    assert.equal(calls.length, 0, 'extension messaging noise never reaches /api/ops/report')
+
+    const appError = new Error('TypeError: real failure in an app chunk')
+    appError.stack =
+      'TypeError: real failure in an app chunk\n' +
+      '    at JakartaPage (/_next/static/chunks/app/[country]/[city]/page-abc123.js:1:2)'
+    reportClientError(appError, 'window.error')
+    assert.equal(calls.length, 1, 'a first-party failure in the same run is still reported')
+    assert.equal(calls[0][0], '/api/ops/report')
+  } finally {
+    if (originalWindow === undefined) delete global.window
+    else global.window = originalWindow
+    if (originalFetch === undefined) delete global.fetch
+    else global.fetch = originalFetch
+  }
+})
+
 test('foreign-origin-only stacks are recognised as extension noise', () => {
   assert.equal(
     isForeignOriginError(
