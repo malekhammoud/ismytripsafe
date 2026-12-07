@@ -26,6 +26,15 @@ const BENIGN_CLIENT_ERROR =
 // These are not IsMyTripSafe failures and must never be reported.
 const BENIGN_WALLET_INJECTION = /window\.ethereum|selectedAddress/i;
 
+// Extension content scripts also throw their own messaging failures into the page
+// after their tab/port is gone, e.g.
+//   "Invalid call to runtime.sendMessage(). Tab not found."
+// or "Extension context invalidated." Those carry no stack and no extension origin
+// token, so neither the opaque-script nor the foreign-origin filter sees them. No
+// code in this repo calls runtime.sendMessage, so they are never ours.
+const BENIGN_EXTENSION_MESSAGING =
+  /invalid call to runtime\.sendmessage\(\)|extension context invalidated|message port closed/i;
+
 // A cross-origin script with no CORS headers throws from a script the browser
 // refuses to expose: window.error delivers `error === null` and the placeholder
 // message "Script error." with no stack, filename, or line number. Nothing in it
@@ -49,6 +58,7 @@ export function isBenignClientError(message: string): boolean {
   return (
     BENIGN_CLIENT_ERROR.test(trimmed) ||
     BENIGN_WALLET_INJECTION.test(trimmed) ||
+    BENIGN_EXTENSION_MESSAGING.test(trimmed) ||
     isOpaqueScriptError(trimmed)
   );
 }
