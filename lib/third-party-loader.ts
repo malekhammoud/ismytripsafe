@@ -12,6 +12,10 @@
  * `markHydrated()` is the single gate that lets the append happen. The
  * interaction fast path is kept — it just sets a flag now instead of injecting,
  * so a reader who scrolls early still gets the ad the moment hydration lands.
+ *
+ * The gate is shared: `isHydrationComplete()` / `onHydrationComplete()` are the
+ * same source of truth for other loaders that append nodes, notably the PostHog
+ * bootstrap in lib/analytics.ts.
  */
 
 export const DRIVE_SCRIPT_ID = "travelpayouts-drive";
@@ -99,14 +103,41 @@ function browser(): ThirdPartyLoader | null {
   return browserLoader;
 }
 
+let hydrationComplete = false;
+const hydrationWaiters: Array<() => void> = [];
+
+/**
+ * True once React has hydrated the root tree — the only safe moment to touch
+ * the document. Shared by every third-party script, analytics included.
+ */
+export function isHydrationComplete(): boolean {
+  return hydrationComplete;
+}
+
+/**
+ * Runs `callback` once hydration is complete, or immediately if it already is.
+ * The gate for anything that may append a node or otherwise mutate the document
+ * (analytics SDKs load remote scripts into <head>).
+ */
+export function onHydrationComplete(callback: () => void): void {
+  if (hydrationComplete) {
+    callback();
+    return;
+  }
+  hydrationWaiters.push(callback);
+}
+
 /**
  * Called from the root layout's hydration effect. Until this runs, no third
  * party script may be appended to the document: it arms the inert idle/interaction
- * listeners and opens the injection gate.
+ * listeners and opens the injection gate for every registered waiter.
  */
 export function markHydrationComplete(): void {
+  if (hydrationComplete) return;
   const loader = browser();
   if (!loader) return;
+  hydrationComplete = true;
   loader.arm();
   loader.markHydrated();
+  for (const callback of hydrationWaiters.splice(0)) callback();
 }
