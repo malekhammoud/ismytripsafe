@@ -10,6 +10,8 @@
 
 import type { CaptureResult, PostHog } from "posthog-js";
 
+import { isHydrationComplete, onHydrationComplete } from "./third-party-loader";
+
 const PRODUCT = "ismytripsafe";
 const POSTHOG_KEY =
   process.env.NEXT_PUBLIC_POSTHOG_KEY ||
@@ -170,6 +172,10 @@ async function start(): Promise<PostHog | null> {
           maskAllInputs: true,
         },
         capture_performance: { web_vitals: true, network_timing: false },
+        // Belt and braces: the hydration gate below is the real fix, but if any
+        // future path ever starts analytics early, keep posthog's remote-config
+        // loader out of <head> so it cannot become a mid-walk sibling.
+        external_scripts_inject_target: "body",
         respect_dnt: true,
         before_send: beforeSend,
       });
@@ -188,23 +194,63 @@ async function start(): Promise<PostHog | null> {
   return starting;
 }
 
-export function initAnalytics(): void {
-  if (typeof window === "undefined") return;
-  const run = () => void start();
+let initialized = false;
+let launched = false;
+let started = false;
+let wanted = false;
+
+function startAnalytics(): void {
+  if (started) return;
+  started = true;
+  void start();
+}
+
+/**
+ * Runs only once the root document has hydrated (lib/third-party-loader.ts).
+ * posthog-js appends its remote-config/web-vitals scripts to the document
+ * (defaults ≥ '2026-01-30' target <head>), so starting it during hydration puts
+ * an unexpected node in React's positional walk and surfaces as #418 "HTML" on
+ * long ISR report pages — the same failure the Drive loader already guards.
+ */
+function launch(): void {
+  if (launched) return;
+  launched = true;
+  // Both installers mutate document.documentElement.dataset and add document
+  // listeners; they may not run while React is hydrating.
+  installClickTracking();
+  installScrollTracking();
+  if (wanted) {
+    // A reader who scrolled or tapped early still gets analytics immediately —
+    // the signal was recorded, not acted on, before hydration.
+    startAnalytics();
+    return;
+  }
   const idleWindow = window as Window & {
     requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
   };
   if (document.readyState === "complete") {
-    if (typeof idleWindow.requestIdleCallback === "function") idleWindow.requestIdleCallback(run, { timeout: 3000 });
-    else setTimeout(run, 2000);
+    if (typeof idleWindow.requestIdleCallback === "function") idleWindow.requestIdleCallback(startAnalytics, { timeout: 3000 });
+    else setTimeout(startAnalytics, 2000);
   } else {
-    window.addEventListener("load", run, { once: true });
+    window.addEventListener("load", startAnalytics, { once: true });
   }
+}
+
+export function initAnalytics(): void {
+  if (typeof window === "undefined" || initialized) return;
+  initialized = true;
   for (const event of ["pointerdown", "keydown", "scroll"] as const) {
-    window.addEventListener(event, run, { once: true, passive: true });
+    window.addEventListener(
+      event,
+      () => {
+        // Pre-hydration this only records intent; the gate below starts PostHog.
+        wanted = true;
+        if (isHydrationComplete()) startAnalytics();
+      },
+      { once: true, passive: true },
+    );
   }
-  installClickTracking();
-  installScrollTracking();
+  onHydrationComplete(launch);
 }
 
 export function capture(event: string, props: AnalyticsProps = {}): void {
