@@ -113,6 +113,84 @@ test('installClientReporter drops opaque cross-origin errors from window.error',
   }
 })
 
+test('location-less bare "invalid origin" rejections are dropped as page-context noise', () => {
+  const originalWindow = global.window
+  const originalFetch = global.fetch
+  const calls = []
+  global.window = { location: { pathname: '/ireland/dublin' } }
+  global.fetch = (...args) => {
+    calls.push(args)
+    return Promise.resolve(new Response(null, { status: 204 }))
+  }
+  try {
+    // A third-party script (or extension origin handshake) rejects with a bare
+    // phrase: no Error, no stack, no location. Nothing first-party emits it.
+    reportClientError('invalid origin', 'unhandledrejection')
+    reportClientError('Invalid origin.', 'unhandledrejection')
+    reportClientError('Error: invalid origin', 'unhandledrejection')
+    assert.equal(calls.length, 0, 'bare "invalid origin" rejections never reach /api/ops/report')
+
+    // String rejections from our own code are still reported.
+    reportClientError('Failed to fetch report', 'unhandledrejection')
+    assert.equal(calls.length, 1, 'a real string rejection is still reported')
+    assert.equal(calls[0][0], '/api/ops/report')
+  } finally {
+    if (originalWindow === undefined) delete global.window
+    else global.window = originalWindow
+    if (originalFetch === undefined) delete global.fetch
+    else global.fetch = originalFetch
+  }
+})
+
+test('installClientReporter drops a location-less "invalid origin" window.error but keeps real failures', () => {
+  const originalWindow = global.window
+  const originalFetch = global.fetch
+  const calls = []
+  const handlers = {}
+  global.window = {
+    location: { pathname: '/ireland/dublin' },
+    addEventListener: (type, handler) => {
+      handlers[type] = handler
+    },
+  }
+  global.fetch = (...args) => {
+    calls.push(args)
+    return Promise.resolve(new Response(null, { status: 204 }))
+  }
+  try {
+    // A fresh module instance: installClientReporter is one-shot per module load
+    // and an earlier test in this file already installed it.
+    const clientPath = require.resolve('../lib/ops/client.ts')
+    delete require.cache[clientPath]
+    const { installClientReporter: installFreshReporter } = require('../lib/ops/client.ts')
+    installFreshReporter()
+    assert.equal(typeof handlers.error, 'function')
+
+    // No filename/lineno: the reporter must not fabricate a stack or location.
+    handlers.error({ error: 'invalid origin', message: 'invalid origin', filename: '', lineno: 0, colno: 0 })
+    handlers.unhandledrejection({ reason: 'invalid origin' })
+    assert.equal(calls.length, 0, 'a stack-less, location-less "invalid origin" is dropped')
+
+    // A real first-party failure in the same run still reports.
+    const realError = new Error('real window.error failure')
+    realError.stack = 'Error: real window.error failure\n    at ReportView (/_next/static/chunks/app.js:1:2)'
+    handlers.error({
+      error: realError,
+      message: 'Uncaught Error: real window.error failure',
+      filename: '/_next/static/chunks/app.js',
+      lineno: 1,
+      colno: 2,
+    })
+    assert.equal(calls.length, 1, 'a real window.error failure is still reported')
+    assert.equal(calls[0][0], '/api/ops/report')
+  } finally {
+    if (originalWindow === undefined) delete global.window
+    else global.window = originalWindow
+    if (originalFetch === undefined) delete global.fetch
+    else global.fetch = originalFetch
+  }
+})
+
 test('foreign-origin-only stacks are recognised as extension noise', () => {
   assert.equal(
     isForeignOriginError(

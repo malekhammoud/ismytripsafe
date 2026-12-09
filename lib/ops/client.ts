@@ -32,6 +32,17 @@ const BENIGN_WALLET_INJECTION = /window\.ethereum|selectedAddress/i;
 // can be attributed to this site, so it must never be reported.
 const OPAQUE_SCRIPT_ERROR = /^(?:uncaught\s+)?(?:error:\s*)?script error\.?$/i;
 
+// Page-context scripts sometimes reject with a bare phrase instead of an Error:
+// browser extensions doing an origin handshake (`new URL(...)`) and the
+// TravelPayouts Drive snippet throw the string "invalid origin" with no stack
+// and no source location. Nothing first-party produces it — the only occurrence
+// in this repo is a 403 JSON body in the nightlife visit route, which the page
+// client reads as a status and never rethrows — and a real client failure
+// arrives as an Error whose stack carries a /_next/ frame. A window.error that
+// does carry a filename is not this shape (the handler appends the location),
+// so it keeps reporting.
+const BARE_ORIGIN_PHRASE = /^(?:uncaught\s+)?(?:error:\s*)?invalid origin\.?$/i;
+
 // Browser extensions run their content scripts in the page, so an extension's own
 // uncaught error reaches window.error with a stack that only ever names extension
 // frames. Those are not IsMyTripSafe failures; report only when the stack touches
@@ -51,6 +62,13 @@ export function isBenignClientError(message: string): boolean {
     BENIGN_WALLET_INJECTION.test(trimmed) ||
     isOpaqueScriptError(trimmed)
   );
+}
+
+// A non-Error throw with neither a stack nor a source location is never
+// attributable: keep the guard to the known bare phrases so string rejections
+// from our own code still reach the intake.
+function isLocationlessNoise(message: string): boolean {
+  return BARE_ORIGIN_PHRASE.test(message.trim());
 }
 
 export function isForeignOriginError(text: string | undefined): boolean {
@@ -107,6 +125,7 @@ export function reportClientError(error: unknown, boundary = "client"): void {
   } else {
     const message = String(error).slice(0, 2_000);
     if (isBenignClientError(message)) return;
+    if (isLocationlessNoise(message)) return;
     if (isForeignOriginError(message)) return;
     send({ message, boundary });
   }
