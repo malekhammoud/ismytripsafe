@@ -35,6 +35,16 @@ const BENIGN_WALLET_INJECTION = /window\.ethereum|selectedAddress/i;
 const BENIGN_EXTENSION_MESSAGING =
   /invalid call to runtime\.sendmessage\(\)|extension context invalidated|message port closed/i;
 
+// Android in-app browsers (Facebook, Instagram, etc.) inject their own
+// `iabjs://` bundles that relay metrics to the host app over a Java bridge. When
+// the host activity is torn down first, the bridge is already gone and the
+// injected script throws into the page:
+//   "Error invoking postMessage: Java object is gone"
+// Nothing in this repo calls postMessage through a native bridge. The guard is
+// anchored to this exact phrasing so real message-port failures still report.
+const BENIGN_NATIVE_BRIDGE_TEARDOWN =
+  /^(?:uncaught\s+)?(?:error:\s*)?error invoking postmessage:\s*java object is gone\.?$/i;
+
 // A cross-origin script with no CORS headers throws from a script the browser
 // refuses to expose: window.error delivers `error === null` and the placeholder
 // message "Script error." with no stack, filename, or line number. Nothing in it
@@ -46,7 +56,10 @@ const OPAQUE_SCRIPT_ERROR = /^(?:uncaught\s+)?(?:error:\s*)?script error\.?$/i;
 // frames. Those are not IsMyTripSafe failures; report only when the stack touches
 // at least one site/app frame. A mixed stack (e.g. extension frame plus a
 // /_next/static chunk) still counts as ours.
-const FOREIGN_ORIGIN = /^(?:chrome-extension|moz-extension|safari-web-extension|chrome):\/\//i;
+// `iabjs://` is the injected in-app-browser bundle scheme (Android WebView
+// shells); it is third-party for the same reason and handled the same way.
+const FOREIGN_ORIGIN =
+  /^(?:chrome-extension|moz-extension|safari-web-extension|chrome|iabjs):\/\//i;
 const STACK_LOCATION = /(?:[a-z][a-z0-9+.-]*:\/\/|\/)[^\s()'"]+/gi;
 
 export function isOpaqueScriptError(message: string): boolean {
@@ -59,6 +72,7 @@ export function isBenignClientError(message: string): boolean {
     BENIGN_CLIENT_ERROR.test(trimmed) ||
     BENIGN_WALLET_INJECTION.test(trimmed) ||
     BENIGN_EXTENSION_MESSAGING.test(trimmed) ||
+    BENIGN_NATIVE_BRIDGE_TEARDOWN.test(trimmed) ||
     isOpaqueScriptError(trimmed)
   );
 }
