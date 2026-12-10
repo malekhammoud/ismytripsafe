@@ -152,6 +152,69 @@ test('reportClientError drops runtime.sendMessage noise but sends real failures'
   }
 })
 
+test('Android in-app-browser native bridge teardown is treated as benign', () => {
+  // An IAB injects `iabjs://` bundles that post metrics to the host Java object;
+  // when the activity dies first the bridge is gone and the injected script
+  // throws into the page. No first-party code calls a native bridge.
+  assert.equal(isBenignClientError('Error invoking postMessage: Java object is gone'), true)
+  assert.equal(isBenignClientError('Error: Error invoking postMessage: Java object is gone'), true)
+  assert.equal(isBenignClientError('Uncaught Error: Error invoking postMessage: Java object is gone'), true)
+  assert.equal(
+    isForeignOriginError(
+      'Error: Error invoking postMessage: Java object is gone\n' +
+        '    at sendDataToNative (iabjs://navigation_performance_logger_android:1:11722)\n' +
+        '    at sendJsBlockingTimeMessage (iabjs://navigation_performance_logger_android:1:16303)',
+    ),
+    true,
+  )
+  // Only the exact teardown phrasing is suppressed; genuine message-port bugs
+  // and mixed stacks with an app frame are still reported.
+  assert.equal(isBenignClientError('Error invoking postMessage: target window closed'), false)
+  assert.equal(
+    isForeignOriginError(
+      'Error: Error invoking postMessage: Java object is gone\n' +
+        '    at sendDataToNative (iabjs://navigation_performance_logger_android:1:11722)\n' +
+        '    at AucklandPage (/_next/static/chunks/app/[country]/[city]/page-abc123.js:1:2)',
+    ),
+    false,
+  )
+})
+
+test('reportClientError drops Android IAB bridge noise but sends real failures', () => {
+  const originalWindow = global.window
+  const originalFetch = global.fetch
+  const calls = []
+  global.window = { location: { pathname: '/new-zealand/auckland' } }
+  global.fetch = (...args) => {
+    calls.push(args)
+    return Promise.resolve(new Response(null, { status: 204 }))
+  }
+  try {
+    const bridgeError = new Error('Error invoking postMessage: Java object is gone')
+    bridgeError.stack =
+      'Error: Error invoking postMessage: Java object is gone\n' +
+      '    at sendDataToNative (iabjs://navigation_performance_logger_android:1:11722)\n' +
+      '    at sendJsBlockingTimeMessage (iabjs://navigation_performance_logger_android:1:16303)'
+    reportClientError(bridgeError, 'window.error')
+    // Without a stack the message alone must still be dropped.
+    reportClientError('Error invoking postMessage: Java object is gone', 'unhandledrejection')
+    assert.equal(calls.length, 0, 'in-app-browser bridge teardown never reaches /api/ops/report')
+
+    const appError = new Error('TypeError: real failure on the Auckland report')
+    appError.stack =
+      'TypeError: real failure on the Auckland report\n' +
+      '    at AucklandPage (/_next/static/chunks/app/[country]/[city]/page-abc123.js:1:2)'
+    reportClientError(appError, 'window.error')
+    assert.equal(calls.length, 1, 'a first-party failure in the same run is still reported')
+    assert.equal(calls[0][0], '/api/ops/report')
+  } finally {
+    if (originalWindow === undefined) delete global.window
+    else global.window = originalWindow
+    if (originalFetch === undefined) delete global.fetch
+    else global.fetch = originalFetch
+  }
+})
+
 test('foreign-origin-only stacks are recognised as extension noise', () => {
   assert.equal(
     isForeignOriginError(
@@ -164,6 +227,7 @@ test('foreign-origin-only stacks are recognised as extension noise', () => {
   assert.equal(isForeignOriginError('    at x (moz-extension://abc/content.js:2:3)'), true)
   assert.equal(isForeignOriginError('    at x (safari-web-extension://abc/content.js:2:3)'), true)
   assert.equal(isForeignOriginError('    at x (chrome://extensions/foo.js:2:3)'), true)
+  assert.equal(isForeignOriginError('    at sendDataToNative (iabjs://navigation_performance_logger_android:1:11722)'), true)
 
   // Stacks with an app/site frame are ours, even when an extension frame is present.
   assert.equal(
