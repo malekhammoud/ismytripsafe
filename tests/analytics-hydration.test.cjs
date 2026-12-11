@@ -7,6 +7,7 @@ const {
   isHydrationComplete,
   onHydrationComplete,
   markHydrationComplete,
+  DRIVE_CONTAINER_ID,
 } = require('../lib/third-party-loader.ts')
 
 // React #418 "HTML" on /iran/tehran came from analytics, not just the Drive
@@ -17,7 +18,10 @@ const {
 // installers (which mutate <html>'s dataset) must wait for it too.
 //
 // This test pins the gate: before hydration nothing may start analytics or touch
-// the document; the pre-hydration scroll/tap is only recorded as intent.
+// the document; the pre-hydration scroll/tap is only recorded as intent. It also
+// pins the hardening added for /poland: the component effect alone does not open
+// the gate — the document must reach `complete` and two animation frames must
+// pass, and neither the ad slot nor <head> may be touched before then.
 
 function addListener(map, type, listener) {
   const list = map.get(type) ?? []
@@ -25,25 +29,26 @@ function addListener(map, type, listener) {
   map.set(type, list)
 }
 
+function makeNode(id = '') {
+  return {
+    id,
+    children: [],
+    appendChild(node) {
+      this.children.push(node)
+    },
+  }
+}
+
 function fakeBrowser() {
-  const head = {
-    children: [],
-    appendChild(node) {
-      this.children.push(node)
-    },
-  }
-  const body = {
-    children: [],
-    appendChild(node) {
-      this.children.push(node)
-    },
-    querySelectorAll() {
-      return []
-    },
-  }
+  const head = makeNode()
+  const slot = makeNode(DRIVE_CONTAINER_ID)
+  const body = makeNode()
+  const roots = [head, slot, body]
+
   const windowListeners = new Map()
   const documentListeners = new Map()
   const idleCallbacks = []
+  const frameCallbacks = []
 
   const documentElement = { dataset: {}, scrollHeight: 4000 }
   const doc = {
@@ -67,21 +72,26 @@ function fakeBrowser() {
         },
       }
     },
-    getElementById() {
+    getElementById(id) {
+      for (const root of roots) {
+        if (root.id === id) return root
+        const child = root.children.find((node) => node.id === id)
+        if (child) return child
+      }
       return null
     },
   }
 
   const win = {
-    location: { origin: 'https://ismytripsafe.com', pathname: '/iran/tehran' },
+    location: { origin: 'https://ismytripsafe.com', pathname: '/poland' },
     innerHeight: 800,
     scrollY: 0,
     addEventListener(type, listener) {
       addListener(windowListeners, type, listener)
     },
     requestAnimationFrame(callback) {
-      callback(0)
-      return 1
+      frameCallbacks.push(callback)
+      return frameCallbacks.length
     },
     requestIdleCallback(callback) {
       idleCallbacks.push(callback)
@@ -97,6 +107,8 @@ function fakeBrowser() {
     doc,
     win,
     head,
+    slot,
+    body,
     documentElement,
     fire(type) {
       for (const listener of windowListeners.get(type) ?? []) listener({ type })
@@ -104,6 +116,13 @@ function fakeBrowser() {
     count(type) {
       return (windowListeners.get(type) ?? []).length
     },
+    // One animation frame: drain only the callbacks queued so far, so a nested
+    // requestAnimationFrame lands in the next round.
+    runFrame() {
+      const due = frameCallbacks.splice(0)
+      for (const callback of due) callback(0)
+    },
+    appended: () => head.children.length + slot.children.length + body.children.length,
   }
 }
 
@@ -133,7 +152,7 @@ function stubPosthog(inits) {
   return originalLoad
 }
 
-test('analytics is inert until hydration completes, then starts exactly once', async () => {
+test('analytics is inert until the hardened hydration gate opens, then starts exactly once', async () => {
   const browser = fakeBrowser()
   const inits = []
   const gate = []
@@ -167,12 +186,31 @@ test('analytics is inert until hydration completes, then starts exactly once', a
     await flush()
 
     assert.equal(inits.length, 0, 'no posthog-js start before hydration')
-    assert.equal(browser.head.children.length, 0, 'nothing appended to <head> before hydration')
-    assert.equal(browser.doc.body.children.length, 0, 'nothing appended to <body> before hydration')
+    assert.equal(browser.appended(), 0, 'nothing appended to the document before hydration')
     assert.deepEqual(browser.documentElement.dataset, {}, 'tracking installers wait for hydration')
     assert.deepEqual(gate, [], 'the shared gate has not opened')
 
+    // The layout effect fires while the document is still loading: a component
+    // effect is only a hint, so the gate must stay shut until `load`.
     markHydrationComplete()
+    await flush()
+    assert.equal(isHydrationComplete(), false, 'the effect alone does not open the gate')
+    assert.equal(browser.appended(), 0, 'a mid-hydration effect appends nothing')
+    assert.equal(inits.length, 0, 'analytics has not started')
+
+    // `load` lands. The gate still waits two painted frames so a long ISR page
+    // can finish hydrating before anything is appended.
+    browser.doc.readyState = 'complete'
+    browser.fire('load')
+    await flush()
+    assert.equal(isHydrationComplete(), false, 'the gate waits for animation frames')
+    assert.equal(browser.appended(), 0, 'no append in the load task')
+
+    browser.runFrame()
+    assert.equal(isHydrationComplete(), false, 'one frame is not enough')
+    assert.equal(browser.appended(), 0)
+
+    browser.runFrame()
     await flush()
 
     assert.equal(isHydrationComplete(), true)
@@ -186,6 +224,7 @@ test('analytics is inert until hydration completes, then starts exactly once', a
     )
     assert.equal(browser.documentElement.dataset.ithAnalyticsClick, '1')
     assert.equal(browser.documentElement.dataset.ithAnalyticsScroll, '1')
+    assert.equal(browser.head.children.length, 0, 'analytics never appends to <head> itself')
 
     // A waiter that registers after hydration fires immediately, and repeated
     // hydration/interaction signals can never start a second client.

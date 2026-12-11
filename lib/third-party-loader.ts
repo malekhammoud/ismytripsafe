@@ -13,6 +13,13 @@
  * interaction fast path is kept — it just sets a flag now instead of injecting,
  * so a reader who scrolls early still gets the ad the moment hydration lands.
  *
+ * The script is appended into the layout's empty, React-owned
+ * `#ith-drive-slot` container, never into <head>: <head> is exactly the sibling
+ * React's document walk trips over, and the slot is a node React already knows
+ * about. `markHydrationComplete()` also waits for `document.readyState ===
+ * "complete"` plus two animation frames, because a component effect alone can
+ * still fire while a long streamed page is finishing its hydration.
+ *
  * The gate is shared: `isHydrationComplete()` / `onHydrationComplete()` are the
  * same source of truth for other loaders that append nodes, notably the PostHog
  * bootstrap in lib/analytics.ts.
@@ -20,6 +27,8 @@
 
 export const DRIVE_SCRIPT_ID = "travelpayouts-drive";
 export const DRIVE_SCRIPT_SRC = "https://emrldtp.cc/NTgzNjQ3.js?t=583647";
+// Rendered empty by app/layout.tsx. The loader only ever appends inside it.
+export const DRIVE_CONTAINER_ID = "ith-drive-slot";
 
 const INTERACTION_EVENTS = ["pointerdown", "keydown", "scroll"] as const;
 
@@ -45,14 +54,23 @@ export function createThirdPartyLoader(win: IdleWindow, doc: Document): ThirdPar
   function inject(): void {
     // The only guard that matters against React #418: never before hydration.
     if (injected || !hydrated) return;
+    if (doc.getElementById(DRIVE_SCRIPT_ID)) {
+      injected = true;
+      return;
+    }
+    // The React-owned slot, then <body>. <head> is never a target: appending
+    // there is what became an unexpected sibling in React's positional walk.
+    const target = doc.getElementById(DRIVE_CONTAINER_ID) ?? doc.body ?? null;
+    // No slot mounted yet (e.g. a document without the layout): leave the gate
+    // open so the next idle/interaction signal can retry instead of losing it.
+    if (!target) return;
     injected = true;
-    if (doc.getElementById(DRIVE_SCRIPT_ID)) return;
     const script = doc.createElement("script");
     script.async = true;
     script.id = DRIVE_SCRIPT_ID;
     script.setAttribute("data-cmp-ab", "2");
     script.src = DRIVE_SCRIPT_SRC;
-    doc.head.appendChild(script);
+    target.appendChild(script);
   }
 
   function whenIdle(): void {
@@ -104,6 +122,7 @@ function browser(): ThirdPartyLoader | null {
 }
 
 let hydrationComplete = false;
+let hydrationPending = false;
 const hydrationWaiters: Array<() => void> = [];
 
 /**
@@ -127,12 +146,7 @@ export function onHydrationComplete(callback: () => void): void {
   hydrationWaiters.push(callback);
 }
 
-/**
- * Called from the root layout's hydration effect. Until this runs, no third
- * party script may be appended to the document: it arms the inert idle/interaction
- * listeners and opens the injection gate for every registered waiter.
- */
-export function markHydrationComplete(): void {
+function openGate(): void {
   if (hydrationComplete) return;
   const loader = browser();
   if (!loader) return;
@@ -140,4 +154,40 @@ export function markHydrationComplete(): void {
   loader.arm();
   loader.markHydrated();
   for (const callback of hydrationWaiters.splice(0)) callback();
+}
+
+function afterTwoFrames(callback: () => void): void {
+  if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+    // No animation frames (very old browsers): one macrotask after `load` still
+    // puts the injection after the current hydration commit, never inside it.
+    setTimeout(callback, 0);
+    return;
+  }
+  // First frame: after this commit. Second frame: after the browser painted it.
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(callback);
+  });
+}
+
+/**
+ * Called from the root layout's hydration effect. Until this runs, no third
+ * party script may be appended to the document: it arms the inert idle/interaction
+ * listeners and opens the injection gate for every registered waiter.
+ *
+ * The effect is only a hint. On a long ISR report it can run while the document
+ * is still streaming and hydrating, so the gate additionally waits for
+ * `readyState === "complete"` and two animation frames.
+ */
+export function markHydrationComplete(): void {
+  if (hydrationComplete || hydrationPending) return;
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  hydrationPending = true;
+  const open = () => {
+    afterTwoFrames(() => {
+      hydrationPending = false;
+      openGate();
+    });
+  };
+  if (document.readyState === "complete") open();
+  else window.addEventListener("load", open, { once: true });
 }
