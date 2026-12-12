@@ -107,6 +107,38 @@ const TEMPLATES: Record<string, MetadataTemplate> = {
     description:
       "Is Gdańsk safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Polish travel advisories for Gdańsk.",
   },
+  // These four rank on page one but earned no clicks. The shared template put
+  // the score in the title ("…Safety Score 92/100"), which pushed the whole
+  // title past 60 characters once the layout suffix was added, so the snippet
+  // was truncated before the safety question was answered. Each rewrite opens
+  // with the exact question searchers typed and moves the score into the
+  // description, where it fits.
+  "/japan/nagasaki": {
+    // Query: "is nagasaki safe".
+    title: "Is Nagasaki Safe? {year} Crime & Safety Score",
+    description:
+      "Is Nagasaki safe in {year}? Its safety score is {score}/100, with current crime rates, areas to avoid, scams and live Japanese travel advisories for Nagasaki.",
+  },
+  "/brazil/santos": {
+    // Query: "is santos brazil safe" — the country name disambiguates the city
+    // from Santos in other countries, so the title keeps it.
+    title: "Is Santos, Brazil Safe? {year} Safety Score",
+    description:
+      "Is Santos, Brazil safe in {year}? Safety score {score}/100, with current crime rates, areas to avoid, scams and live Brazilian travel advisories for Santos.",
+  },
+  "/mexico/ensenada": {
+    // Query: "is ensenada safe".
+    title: "Is Ensenada Safe? {year} Crime & Safety Score",
+    description:
+      "Is Ensenada safe in {year}? Its safety score is {score}/100, with current crime rates, areas to avoid, scams and live Mexican travel advisories for Ensenada.",
+  },
+  "/united-states/hoboken": {
+    // Query: "is hoboken safe" — Hoboken is in New Jersey, and the state tag
+    // keeps the snippet from reading like a Hoboken elsewhere.
+    title: "Is Hoboken, NJ Safe? {year} Safety Score",
+    description:
+      "Is Hoboken, NJ safe in {year}? Its safety score is {score}/100, with current crime rates, areas to avoid, scams and live US travel advisories for Hoboken.",
+  },
 }
 
 export interface CityMetadataCopy {
