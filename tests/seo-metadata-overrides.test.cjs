@@ -25,13 +25,13 @@ const TREATMENT = [
   { pagePath: '/india/hyderabad', city: 'Hyderabad', countryCode: 'IN' },
 ]
 
-// /dominican-republic/la-romana is a city report, so it exercises the same
-// city-page fallback as the treatment pages. /it is a country hub on a
-// different route: it must not gain or lose city overrides at all.
+// /brazil/bel is a city report, so it exercises the same city-page fallback
+// as the treatment pages. /it is a country hub on a different route: it must
+// not gain or lose city overrides at all.
 const CITY_CONTROL = {
-  pagePath: '/dominican-republic/la-romana',
-  city: 'La Romana',
-  countryCode: 'DO',
+  pagePath: '/brazil/bel',
+  city: 'Bel',
+  countryCode: 'BR',
 }
 const COUNTRY_CONTROL = '/it'
 
