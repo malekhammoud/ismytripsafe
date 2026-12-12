@@ -107,6 +107,71 @@ const TEMPLATES: Record<string, MetadataTemplate> = {
     description:
       "Is Gdańsk safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Polish travel advisories for Gdańsk.",
   },
+  // Ten reports on page one that earn almost no clicks. Each ranks for the
+  // plain question "is <place> safe", which the shared template buries under
+  // a score. These lead with the question, then keep the score, crime and
+  // advisory facts the report already states. Where the searcher typed a
+  // country as well, the title disambiguates the place with it.
+  "/south-africa/pretoria": {
+    // Query: "is pretoria safe".
+    title: "Is Pretoria Safe in {year}? Travel Safety",
+    description:
+      "Is Pretoria safe in {year}? Pretoria's safety score is {score}/100, with current crime rates, areas to avoid, scams and live South African travel advisories.",
+  },
+  "/india/amritsar": {
+    // Query: "is amritsar safe".
+    title: "Is Amritsar Safe in {year}? Safety Score",
+    description:
+      "Is Amritsar safe in {year}? Amritsar's safety score is {score}/100, with current local crime rates, areas to avoid, scams and live Indian travel advisories.",
+  },
+  "/mexico/sinaloa": {
+    // Query: "is sinaloa safe" — a Mexican state, so the title names Mexico.
+    title: "Is Sinaloa Safe in {year}? Mexico Safety",
+    description:
+      "Is Sinaloa safe in {year}? Sinaloa's safety score is {score}/100, with current local crime rates, areas to avoid, scams and live Mexican travel advisories.",
+  },
+  "/spain/ceuta": {
+    // Query: "is ceuta safe" — a Spanish enclave on the North African coast.
+    title: "Is Ceuta Safe in {year}? Safety Score",
+    description:
+      "Is Ceuta safe in {year}? Ceuta's safety score is {score}/100, with crime data, areas to avoid, scams and live travel advisories for this Spanish enclave.",
+  },
+  "/united-states/brooklyn": {
+    // Query: "is brooklyn safe" — a New York City borough.
+    title: "Is Brooklyn Safe in {year}? NYC Safety Score",
+    description:
+      "Is Brooklyn safe in {year}? Brooklyn's safety score is {score}/100, with current crime rates, areas to avoid, scams and live New York City travel advisories.",
+  },
+  "/united-states/key-largo": {
+    // Query: "is key largo safe".
+    title: "Is Key Largo Safe in {year}? Safety Score",
+    description:
+      "Is Key Largo safe in {year}? Key Largo's safety score is {score}/100, with current crime rates, areas to avoid, scams and live United States travel advisories.",
+  },
+  "/peru/chiclayo": {
+    // Query: "is chiclayo peru safe" — the searcher typed the country too.
+    title: "Is Chiclayo, Peru Safe in {year}? Safety",
+    description:
+      "Is Chiclayo safe in {year}? Chiclayo's safety score is {score}/100, with current local crime rates, areas to avoid, scams and live Peruvian travel advisories.",
+  },
+  "/bahamas/freeport": {
+    // Query: "is freeport bahamas safe" — the searcher typed the country too.
+    title: "Is Freeport, Bahamas Safe in {year}? Safety",
+    description:
+      "Is Freeport safe in {year}? Freeport's safety score is {score}/100, with current local crime rates, areas to avoid, scams and live Bahamas travel advisories.",
+  },
+  "/dominican-republic/la-romana": {
+    // Query: "is la romana safe".
+    title: "Is La Romana Safe in {year}? Safety Score",
+    description:
+      "Is La Romana safe in {year}? La Romana's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Dominican travel advisories.",
+  },
+  "/brazil/paraty": {
+    // Query: "is paraty brazil safe" — the searcher typed the country too.
+    title: "Is Paraty, Brazil Safe in {year}? Safety",
+    description:
+      "Is Paraty safe in {year}? Paraty's safety score is {score}/100, with current local crime rates, areas to avoid, scams and live Brazilian travel advisories.",
+  },
 }
 
 export interface CityMetadataCopy {
