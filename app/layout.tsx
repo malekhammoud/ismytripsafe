@@ -6,7 +6,6 @@ import { SITE_URL } from "@/lib/site"
 import { BetaRibbon, IS_BETA } from "@/components/beach/BetaRibbon"
 import { AnalyticsPageview } from "@/components/AnalyticsPageview"
 import { ThirdPartyLoader } from "@/components/ThirdPartyLoader"
-import { DRIVE_CONTAINER_ID } from "@/lib/third-party-loader"
 import "./globals.css"
 
 // Three faces, and each one has a job it never leaves.
@@ -78,8 +77,10 @@ export const metadata: Metadata = {
 // It must never append its <script> before hydration: Next hydrates the whole
 // document, so a mid-hydration append to <head> is an unexpected node in the
 // positional walk and surfaces as a React #418 mismatch on report pages.
-// #ith-drive-slot is the empty, React-owned node the loader appends into — the
-// slot only exists so the injection never has to touch <head>.
+// The loader also owns its own ad container, created imperatively after the
+// gate and appended to <body>: no node this layout renders may ever host a
+// vendor child, or React's commit-time insertion anchor breaks on the next
+// client-side navigation (the /map `insertBefore` NotFoundError).
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -95,7 +96,6 @@ export default function RootLayout({
         <AnalyticsPageview />
         <BetaRibbon />
         {children}
-        <div id={DRIVE_CONTAINER_ID} />
       </body>
     </html>
   )

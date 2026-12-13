@@ -10,6 +10,7 @@ import { TopNav } from "@/components/report/TopNav"
 import { InfoTip } from "@/components/report/InfoTip"
 import { SourceLink } from "@/components/report/SourceLink"
 import { computeSentiment, scoreColor } from "@/lib/safety-display"
+import { buildMapZones } from "@/lib/map-zones"
 import { extractSourceLinksFromText, sourceUrlForSearchQuery } from "@/lib/source-links"
 import type { ZoneLevel } from "@/lib/types"
 import type { MapZonePoint } from "@/components/map/CityMap"
@@ -23,18 +24,6 @@ const ZONE_META: Record<ZoneLevel, { color: string; label: string }> = {
   safe: { color: "#2f9e6f", label: "Safer" },
   caution: { color: "#e0a13b", label: "Caution" },
   avoid: { color: "#d4503a", label: "Avoid" },
-}
-
-function cleanArea(s: string): string {
-  return s.split(/[(—–-]/)[0].replace(/\bafter dark\b/i, "").trim() || s.trim()
-}
-
-function avoidReason(s: string): string {
-  const paren = s.match(/\(([^)]+)\)/)
-  if (paren) return paren[1].trim().replace(/^\w/, (c) => c.toUpperCase())
-  const parts = s.split(/\s[—–-]\s/)
-  if (parts.length > 1) return parts.slice(1).join(" ").trim()
-  return "Flagged to avoid by local intelligence."
 }
 
 function haversineKm(aLat: number, aLon: number, bLat: number, bLon: number): number {
@@ -64,17 +53,11 @@ export default function MapPage() {
   }, [])
 
   // Build the zone list from the AI's mapZones (preferred) or, for older cached
-  // reports, fall back to the safe / avoid area lists.
-  const rawZones = useMemo(() => {
-    if (!intel) return []
-    if (intel.mapZones?.length) {
-      return intel.mapZones.map((z) => ({ name: cleanArea(z.name), level: z.level, note: z.note }))
-    }
-    return [
-      ...(intel.safeAreas ?? []).map((a) => ({ name: cleanArea(a), level: "safe" as ZoneLevel, note: "Considered safer for visitors." })),
-      ...(intel.avoidAreas ?? []).map((a) => ({ name: cleanArea(a), level: "avoid" as ZoneLevel, note: avoidReason(a) })),
-    ]
-  }, [intel])
+  // reports, fall back to the safe / avoid area lists. `buildMapZones` keeps
+  // the names distinct: two districts that clean to the same label used to give
+  // the list duplicate React keys and an ambiguous `selected`, which is one of
+  // the ways React's commit-time insertion failed on this page.
+  const rawZones = useMemo(() => buildMapZones(intel), [intel])
 
   // Resolve each zone to real coordinates + OSM boundary polygon so we can
   // plot accurate shapes.
@@ -228,7 +211,7 @@ export default function MapPage() {
             <div className="card p-5">
               <p className="text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-[var(--ink-faint)]">Districts ({zones.length})</p>
               <div className="mt-2.5 space-y-1">
-                {zones.map((z) => {
+                {zones.map((z, i) => {
                   const levelTooltips: Record<ZoneLevel, string> = {
                     safe: "Generally safer; low reported crime & good services",
                     caution: "Elevated precautions advised; some risk present",
@@ -236,7 +219,7 @@ export default function MapPage() {
                   }
                   return (
                     <button
-                      key={z.name}
+                      key={`${z.name}-${z.level}-${i}`}
                       onClick={() => setSelected(z.name)}
                       className="group relative flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--paper)]"
                       style={selected === z.name ? { background: "var(--paper)" } : undefined}
@@ -300,8 +283,8 @@ export default function MapPage() {
             </p>
             {watch.length ? (
               <ul className="mt-2.5 space-y-2">
-                {watch.slice(0, 6).map((w) => (
-                  <li key={w} className="flex items-start gap-2 text-[0.84rem] leading-relaxed text-[var(--ink-soft)]">
+                {watch.slice(0, 6).map((w, i) => (
+                  <li key={`watch-${i}-${w}`} className="flex items-start gap-2 text-[0.84rem] leading-relaxed text-[var(--ink-soft)]">
                     <CircleAlert size={13} className="mt-[3px] shrink-0" style={{ color: "var(--caution)" }} />
                     {w}
                     <SourceLink href={intelSourceHref} label="watchout source" className="mt-[3px] shrink-0" />
@@ -320,8 +303,8 @@ export default function MapPage() {
                 <Lightbulb size={13} /> Safety tips
               </p>
               <ul className="mt-2.5 space-y-2">
-                {tips.slice(0, 6).map((t) => (
-                  <li key={t} className="flex items-start gap-2 text-[0.84rem] leading-relaxed text-[var(--ink-soft)]">
+                {tips.slice(0, 6).map((t, i) => (
+                  <li key={`tip-${i}-${t}`} className="flex items-start gap-2 text-[0.84rem] leading-relaxed text-[var(--ink-soft)]">
                     <CircleCheck size={13} className="mt-[3px] shrink-0" style={{ color: "var(--safe)" }} />
                     {t}
                     <SourceLink href={intelSourceHref} label="safety tip source" className="mt-[3px] shrink-0" />
