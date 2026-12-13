@@ -172,6 +172,97 @@ const TEMPLATES: Record<string, MetadataTemplate> = {
     description:
       "Is Paraty safe in {year}? Paraty's safety score is {score}/100, with current local crime rates, areas to avoid, scams and live Brazilian travel advisories.",
   },
+  // Two page-one clicks cohorts that were opened as separate pull requests and
+  // conflicted on this file. Each page is unique, so the rewrites are combined
+  // here. Titles lead with the query the page already ranks for; the score,
+  // crime and advisory facts stay in the description.
+  "/norway/oslo": {
+    // Query: "oslo crime rate" — crime intent, not a yes/no safety question.
+    title: "Oslo Crime Rate {year}: Is Oslo Safe?",
+    description:
+      "Oslo's crime rate and safety score are {score}/100 in {year}. See reported crime, areas to avoid, scams and live Norwegian travel advisories before you book Oslo.",
+  },
+  "/india/dharamshala": {
+    // Query: "dharamshala" — a bare place name; the title names the trip.
+    title: "Dharamshala Travel Safety {year}: Is It Safe?",
+    description:
+      "Is Dharamshala safe in {year}? The hill town scores {score}/100 for safety, with crime data, areas to avoid, health and weather risks and live Indian advisories.",
+  },
+  "/romania/craiova": {
+    // Query: "craiova kriminalität" — German for "Craiova crime".
+    title: "Craiova Crime Rate {year}: Is Craiova Safe?",
+    description:
+      "Craiova's crime rate and safety score are {score}/100 in {year}. See reported crime, areas to avoid, scams and live Romanian travel advisories for Craiova.",
+  },
+  "/philippines/iloilo-city": {
+    // Query: "is iloilo safe" — the searcher means Iloilo City.
+    title: "Is Iloilo City Safe in {year}? Safety Score",
+    description:
+      "Is Iloilo City safe in {year}? The city scores {score}/100 for safety, with crime data, areas to avoid, scams and live Philippine travel advisories for Iloilo.",
+  },
+  "/croatia/zagreb": {
+    // Query: "is zagreb safe".
+    title: "Is Zagreb Safe in {year}? Crime & Safety Score",
+    description:
+      "Is Zagreb safe in {year}? Croatia's capital scores {score}/100 for safety, with crime data, areas to avoid, scams and live Croatian travel advisories for Zagreb.",
+  },
+  "/canada/calgary": {
+    // Query: "is calgary safe".
+    title: "Is Calgary Safe? {year} Crime & Safety Score",
+    description:
+      "Is Calgary safe in {year}? The city scores {score}/100 for safety, with crime data, areas to avoid, scams and live Canadian travel advisories for Calgary, Alberta.",
+  },
+  "/france/montpellier": {
+    // Query: "is montpellier safe".
+    title: "Is Montpellier Safe in {year}? Crime & Safety",
+    description:
+      "Is Montpellier safe in {year}? The southern French city scores {score}/100 for safety, with crime data, areas to avoid, scams and live French travel advisories.",
+  },
+  "/ukraine/dnipro": {
+    // Query: "is dnipro safe" — the report's own advisories cover the conflict.
+    title: "Is Dnipro Safe in {year}? Safety Score & Risks",
+    description:
+      "Is Dnipro safe in {year}? The city scores {score}/100 for safety, with crime data, areas to avoid, conflict advisories and live Ukrainian travel warnings.",
+  },
+  "/netherlands/rotterdam": {
+    // Query: "is rotterdam safe".
+    title: "Is Rotterdam Safe? {year} Crime & Safety Score",
+    description:
+      "Is Rotterdam safe in {year}? The Dutch port city scores {score}/100 for safety, with crime data, areas to avoid, scams and live Dutch travel advisories.",
+  },
+  "/venezuela/maracaibo": {
+    // Query: "is maracaibo safe".
+    title: "Is Maracaibo Safe? {year} Crime & Safety Score",
+    description:
+      "Is Maracaibo safe in {year}? The Venezuelan city scores {score}/100 for safety, with local crime data, areas to avoid, scams and live travel advisories.",
+  },
+  "/japan/nagasaki": {
+    // Query: "is nagasaki safe". The old title carried the score and overflowed
+    // once the layout suffix was added, so the question now leads.
+    title: "Is Nagasaki Safe? {year} Crime & Safety Score",
+    description:
+      "Is Nagasaki safe in {year}? Its safety score is {score}/100, with current crime rates, areas to avoid, scams and live Japanese travel advisories for Nagasaki.",
+  },
+  "/brazil/santos": {
+    // Query: "is santos brazil safe" — the country name disambiguates the city
+    // from Santos in other countries, so the title keeps it.
+    title: "Is Santos, Brazil Safe? {year} Safety Score",
+    description:
+      "Is Santos, Brazil safe in {year}? Safety score {score}/100, with current crime rates, areas to avoid, scams and live Brazilian travel advisories for Santos.",
+  },
+  "/mexico/ensenada": {
+    // Query: "is ensenada safe".
+    title: "Is Ensenada Safe? {year} Crime & Safety Score",
+    description:
+      "Is Ensenada safe in {year}? Its safety score is {score}/100, with current crime rates, areas to avoid, scams and live Mexican travel advisories for Ensenada.",
+  },
+  "/united-states/hoboken": {
+    // Query: "is hoboken safe" — Hoboken is in New Jersey, and the state tag
+    // keeps the snippet from reading like a Hoboken elsewhere.
+    title: "Is Hoboken, NJ Safe? {year} Safety Score",
+    description:
+      "Is Hoboken, NJ safe in {year}? Its safety score is {score}/100, with current crime rates, areas to avoid, scams and live US travel advisories for Hoboken.",
+  },
 }
 
 export interface CityMetadataCopy {
