@@ -13,12 +13,15 @@
  * interaction fast path is kept — it just sets a flag now instead of injecting,
  * so a reader who scrolls early still gets the ad the moment hydration lands.
  *
- * The script is appended into the layout's empty, React-owned
- * `#ith-drive-slot` container, never into <head>: <head> is exactly the sibling
- * React's document walk trips over, and the slot is a node React already knows
- * about. `markHydrationComplete()` also waits for `document.readyState ===
- * "complete"` plus two animation frames, because a component effect alone can
- * still fire while a long streamed page is finishing its hydration.
+ * The script is appended into a `#ith-drive-slot` container that this module
+ * creates imperatively (never into a React-rendered node, never into <head>):
+ * <head> is exactly the sibling React's document walk trips over, and a vendor
+ * child inside a React-owned element makes React's commit-time `insertBefore`
+ * reference a node it no longer owns — the `NotFoundError` seen on /map during
+ * client-side navigations. `markHydrationComplete()` also waits for
+ * `document.readyState === "complete"` plus two animation frames, because a
+ * component effect alone can still fire while a long streamed page is finishing
+ * its hydration.
  *
  * The gate is shared: `isHydrationComplete()` / `onHydrationComplete()` are the
  * same source of truth for other loaders that append nodes, notably the PostHog
@@ -27,7 +30,8 @@
 
 export const DRIVE_SCRIPT_ID = "travelpayouts-drive";
 export const DRIVE_SCRIPT_SRC = "https://emrldtp.cc/NTgzNjQ3.js?t=583647";
-// Rendered empty by app/layout.tsx. The loader only ever appends inside it.
+// Created by `inject()` below and reused on every later call. No React tree
+// renders this id: the container must never be a child React owns.
 export const DRIVE_CONTAINER_ID = "ith-drive-slot";
 
 const INTERACTION_EVENTS = ["pointerdown", "keydown", "scroll"] as const;
@@ -58,12 +62,23 @@ export function createThirdPartyLoader(win: IdleWindow, doc: Document): ThirdPar
       injected = true;
       return;
     }
-    // The React-owned slot, then <body>. <head> is never a target: appending
-    // there is what became an unexpected sibling in React's positional walk.
-    const target = doc.getElementById(DRIVE_CONTAINER_ID) ?? doc.body ?? null;
-    // No slot mounted yet (e.g. a document without the layout): leave the gate
-    // open so the next idle/interaction signal can retry instead of losing it.
-    if (!target) return;
+    // The container is ours, not React's: create it on first use, append it to
+    // <body> and reuse it afterwards. Nothing React renders ever receives a
+    // vendor child this way, so React's insertion anchors stay valid across
+    // client-side navigations (the /map `insertBefore` NotFoundError).
+    // <head> is never a target either: appending there is what became an
+    // unexpected sibling in React's positional walk.
+    const body = doc.body ?? null;
+    // No document to append to yet: leave the gate open so the next
+    // idle/interaction signal can retry instead of losing the injection.
+    if (!body) return;
+    let target = doc.getElementById(DRIVE_CONTAINER_ID);
+    if (!target) {
+      target = doc.createElement("div");
+      target.id = DRIVE_CONTAINER_ID;
+      target.setAttribute("aria-hidden", "true");
+      body.appendChild(target);
+    }
     injected = true;
     const script = doc.createElement("script");
     script.async = true;

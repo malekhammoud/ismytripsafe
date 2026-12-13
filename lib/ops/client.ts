@@ -9,6 +9,13 @@ interface ClientEvent {
   boundary: string;
 }
 
+// NOTE: the "Failed to execute 'insertBefore' on 'Node'" NotFoundError is a
+// first-party React failure (the stack is all /_next/static frames) caused by
+// the DOM under a React tree being mutated by something else — an ad loader, a
+// wallet/translator extension, an in-app browser. It is deliberately NOT
+// suppressed here: it stays reportable so a regression in our own DOM handling
+// (e.g. the ad loader appending into a React-owned node) remains visible.
+
 const seen = new Map<string, number>();
 let installed = false;
 
