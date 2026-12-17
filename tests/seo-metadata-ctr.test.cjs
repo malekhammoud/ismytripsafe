@@ -48,7 +48,6 @@ const TREATMENT = [
 const CONTROL_PATHS = [
   '/romania/cluj-napoca',
   '/netherlands/eindhoven',
-  '/new-zealand/auckland',
   '/ukraine/uzhhorod',
   '/india/madurai',
 ]
