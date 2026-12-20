@@ -21,8 +21,9 @@ const POSTHOG_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST || "/ingest";
 
 const SENSITIVE_KEY =
   /(^|_|\$)(email|phone|address|name|condition|diagnosis|medication|symptom|health|trip|itinerary|place|party|age|gender|style|comment|message|query|token|secret|password|cookie|user|account)$/i;
-const PATH_KEYS = /(page|path|url|referr?er|href)/i;
 const SAFE_SYSTEM_KEY = new Set(["$current_url", "$pathname", "$referrer", "$referring_domain"]);
+const PATH_NAME_KEY = /(?:^|_|\$)(?:path|pathname)$/i;
+const URL_NAME_KEY = /(?:^|_|\$)(?:url|uri|href|referrer|referer)$/i;
 const MAX_QUEUE = 40;
 const GLOBAL_CLIENT_KEY = "__ismytripsafePosthog";
 const GLOBAL_QUEUE_KEY = "__ismytripsafeGrowthQueue";
@@ -49,6 +50,9 @@ let sectionObserver: IntersectionObserver | null = null;
 let scanTimeout: number | null = null;
 
 function stripPath(value: string): string {
+  if (value.startsWith("$")) return value;
+  const pathLike = value.startsWith("/") || /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
+  if (!pathLike) return value.split("?")[0].split("#")[0].slice(0, 300);
   try {
     const url = new URL(value, window.location.origin);
     return url.pathname.slice(0, 300);
@@ -58,6 +62,10 @@ function stripPath(value: string): string {
 }
 
 function stripUrl(value: string): string {
+  // PostHog uses sentinels such as `$direct` for internal referrer fields.
+  if (value.startsWith("$")) return value;
+  const absolute = /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
+  if (!absolute && !value.startsWith("/")) return value.split("?")[0].split("#")[0].slice(0, 300);
   try {
     const url = new URL(value, window.location.origin);
     return `${url.origin}${url.pathname}`.slice(0, 300);
@@ -66,13 +74,15 @@ function stripUrl(value: string): string {
   }
 }
 
+function sanitizeString(key: string, value: string): string {
+  if (key === "page" || key.endsWith("_page") || PATH_NAME_KEY.test(key)) return stripPath(value);
+  if (URL_NAME_KEY.test(key)) return stripUrl(value);
+  return value.slice(0, 300);
+}
+
 function sanitizeValue(key: string, value: unknown, depth: number): unknown {
   if (value === null || value === undefined) return undefined;
-  if (typeof value === "string") {
-    if (key === "page" || key === "path" || key === "$pathname" || key === "href_path") return stripPath(value);
-    if (PATH_KEYS.test(key)) return stripUrl(value);
-    return value.slice(0, 300);
-  }
+  if (typeof value === "string") return sanitizeString(key, value);
   if (typeof value === "number" || typeof value === "boolean") return value;
   if (Array.isArray(value)) {
     return value
@@ -223,6 +233,14 @@ function syncSuperProps(path: string): void {
     page_depth: pathDepth(clean),
     referrer_class: referrerClass(),
   });
+  const hit = exposure[clean];
+  if (hit) {
+    active.register({ in_experiment: true, experiment_id: hit.experiment_id, variant: hit.variant });
+  } else {
+    active.register({ in_experiment: false });
+    active.unregister("experiment_id");
+    active.unregister("variant");
+  }
 }
 
 function sharedWindow(): Window & Record<string, unknown> {
@@ -242,11 +260,7 @@ function sharedQueue(): QueuedEvent[] {
 }
 
 function sanitizePropertyValue(key: string, value: unknown, depth = 0): unknown {
-  if (typeof value === "string") {
-    if (key === "page" || key === "path" || key === "$pathname" || key === "href_path") return stripPath(value);
-    if (PATH_KEYS.test(key)) return stripUrl(value);
-    return value;
-  }
+  if (typeof value === "string") return sanitizeString(key, value);
   if (Array.isArray(value)) {
     return value.slice(0, 20).map((item) => sanitizePropertyValue(key, item, depth + 1));
   }
@@ -279,7 +293,9 @@ async function start(): Promise<PostHog | null> {
   if (typeof window === "undefined") return null;
   const existing = sharedClient();
   if (existing) {
+    await loadExposure();
     client = existing;
+    syncSuperProps(page());
     return existing;
   }
   if (starting) return starting;
@@ -409,6 +425,7 @@ export function trackPageview(path = page()): void {
   const clean = safePath(path);
   const now = Date.now();
   if (lastPageview.path === clean && now - lastPageview.at < 1500) return;
+  if (lastPageview.path !== "" && lastPageview.path !== clean) flushPageDwell(lastPageview.path);
   const navigation = lastPageview.path === "" ? "initial" : "client";
   lastPageview = { path: clean, at: now };
   scrollMarks = new Set();
@@ -557,11 +574,12 @@ function dwellBucket(seconds: number): string {
   return "180+";
 }
 
-function flushPageDwell(): void {
+function flushPageDwell(explicitPath?: string): void {
   if (dwellSent || typeof document === "undefined") return;
   dwellSent = true;
   const seconds = Math.min(600, Math.max(0, Math.round((Date.now() - pageStartedAt) / 1000)));
-  capture("page_dwell", { page: page(), dwell_bucket: dwellBucket(seconds) });
+  const target = typeof explicitPath === "string" && explicitPath.startsWith("/") ? explicitPath : page();
+  capture("page_dwell", { page: target, dwell_bucket: dwellBucket(seconds) });
 }
 
 function scanEngagementTargets(): void {
@@ -651,7 +669,7 @@ function installEngagementTracking(): void {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flushPageDwell();
   });
-  window.addEventListener("pagehide", flushPageDwell);
+  window.addEventListener("pagehide", () => flushPageDwell());
 
   if (typeof MutationObserver !== "undefined" && document.body !== null) {
     const mutations = new MutationObserver(() => scheduleEngagementScan(200));

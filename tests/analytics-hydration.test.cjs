@@ -2,7 +2,7 @@ require('../scripts/typescript-worker.cjs')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const Module = require('node:module')
-const { initAnalytics, pageType, referrerClass } = require('../lib/analytics.ts')
+const { initAnalytics, pageType, referrerClass, sanitizeProps } = require('../lib/analytics.ts')
 const {
   isHydrationComplete,
   onHydrationComplete,
@@ -264,4 +264,45 @@ test('analytics envelope separates search, AI, social, and direct referrers', ()
   assert.equal(referrerClass('https://www.reddit.com/r/x', origin), 'social')
   assert.equal(referrerClass('https://ismytripsafe.com/portugal', origin), 'internal')
   assert.equal(referrerClass('https://example.com/article', origin), 'referral')
+})
+
+test('analytics sanitizer keeps envelope values and strips URL query strings', () => {
+  const savedWindow = globalThis.window
+  globalThis.window = { location: { origin: 'https://ismytripsafe.com' } }
+  try {
+    const cleaned = sanitizeProps({
+      page: '/portugal/lisbon?place=private#section',
+      page_type: 'city_report',
+      page_depth: 2,
+      referrer_class: 'google',
+      href_kind: 'internal',
+      href_host: 'example.com',
+      href_path: '/map?token=private',
+      $current_url: 'https://ismytripsafe.com/portugal/lisbon?place=private',
+      $pathname: '/portugal/lisbon',
+      $referrer: 'https://www.google.com/search?q=private',
+      $referring_domain: '$direct',
+      landing_url: 'https://ismytripsafe.com/portugal?secret=private',
+      place_selected: true,
+      query: 'private',
+    })
+    assert.equal(cleaned.page, '/portugal/lisbon')
+    assert.equal(cleaned.page_type, 'city_report')
+    assert.equal(cleaned.page_depth, 2)
+    assert.equal(cleaned.referrer_class, 'google')
+    assert.equal(cleaned.href_kind, 'internal')
+    assert.equal(cleaned.href_host, 'example.com')
+    assert.equal(cleaned.href_path, '/map')
+    assert.equal(cleaned.$current_url, 'https://ismytripsafe.com/portugal/lisbon')
+    assert.equal(cleaned.$pathname, '/portugal/lisbon')
+    assert.equal(cleaned.$referrer, 'https://www.google.com/search')
+    assert.equal(cleaned.$referring_domain, '$direct')
+    assert.equal(cleaned.landing_url, 'https://ismytripsafe.com/portugal')
+    assert.equal(cleaned.place_selected, true)
+    assert.equal('query' in cleaned, false)
+    assert.equal(sanitizeProps({ $referrer: '$direct' }).$referrer, '$direct')
+  } finally {
+    if (savedWindow === undefined) delete globalThis.window
+    else globalThis.window = savedWindow
+  }
 })
