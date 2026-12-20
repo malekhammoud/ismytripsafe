@@ -45,10 +45,10 @@ const TREATMENT = [
 ]
 
 // Matched controls from the experiment. They must keep the shared template.
+// /new-zealand/auckland was promoted to treatment by a later experiment.
 const CONTROL_PATHS = [
   '/romania/cluj-napoca',
   '/netherlands/eindhoven',
-  '/new-zealand/auckland',
   '/ukraine/uzhhorod',
   '/india/madurai',
 ]

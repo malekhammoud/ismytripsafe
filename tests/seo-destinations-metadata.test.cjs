@@ -9,7 +9,8 @@ const { destinationsMetadata } = require('../lib/seo/destinations-metadata.ts')
 // reports are the controls. The page's description used to run to ~205
 // characters, so search engines truncated it before its point landed.
 const TREATMENT_PATH = '/destinations'
-const CONTROL_PATHS = ['/spain/malaga', '/india/jammu', '/germany/mannheim']
+// /india/jammu was promoted to treatment by a later city-report experiment.
+const CONTROL_PATHS = ['/spain/malaga', '/germany/mannheim']
 
 // A four-digit year is what generateMetadata passes; several are checked so a
 // future year cannot silently push the description past the snippet width.
