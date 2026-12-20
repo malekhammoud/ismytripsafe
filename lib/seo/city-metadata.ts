@@ -263,6 +263,57 @@ const TEMPLATES: Record<string, MetadataTemplate> = {
     description:
       "Is Hoboken, NJ safe in {year}? Its safety score is {score}/100, with current crime rates, areas to avoid, scams and live US travel advisories for Hoboken.",
   },
+  // Eight page-one city reports earning impressions but almost no clicks.
+  // Each title leads with the exact question the page ranks for; the
+  // description answers it from the report's own score and data.
+  "/brazil/porto-alegre": {
+    // Query: "is porto alegre safe".
+    title: "Is Porto Alegre Safe? {year} Safety Score",
+    description:
+      "Is Porto Alegre safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Brazilian travel advisories.",
+  },
+  "/new-zealand/auckland": {
+    // Query: "is auckland safe".
+    title: "Is Auckland Safe? {year} Safety Score",
+    description:
+      "Is Auckland safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live New Zealand travel advisories.",
+  },
+  "/india/jammu": {
+    // Query: "is jammu safe".
+    title: "Is Jammu Safe? {year} Safety Score",
+    description:
+      "Is Jammu safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Indian travel advisories for Jammu.",
+  },
+  "/israel/eilat": {
+    // Query: "eilat israel is it safe" — searchers typed the country too.
+    title: "Is Eilat, Israel Safe? {year} Safety Score",
+    description:
+      "Is Eilat, Israel safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Israeli travel advisories.",
+  },
+  "/guatemala/flores": {
+    // Query: "is flores guatemala safe" — the country disambiguates Flores.
+    title: "Is Flores, Guatemala Safe? {year} Safety Score",
+    description:
+      "Is Flores, Guatemala safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Guatemalan travel advisories.",
+  },
+  "/brazil/recife": {
+    // Query: "is recife brazil safe" — the country disambiguates Recife.
+    title: "Is Recife, Brazil Safe? {year} Safety Score",
+    description:
+      "Is Recife, Brazil safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Brazilian travel advisories.",
+  },
+  "/ukraine/lviv": {
+    // Query: "is lviv safe".
+    title: "Is Lviv Safe in {year}? Safety Score",
+    description:
+      "Is Lviv safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Ukrainian travel advisories for Lviv.",
+  },
+  "/guatemala/quetzaltenango": {
+    // Query: "is quetzaltenango safe".
+    title: "Is Quetzaltenango Safe? {year} Safety Score",
+    description:
+      "Is Quetzaltenango safe in {year}? The city's safety score is {score}/100, with current crime rates, areas to avoid, scams and live Guatemalan travel advisories.",
+  },
 }
 
 export interface CityMetadataCopy {
