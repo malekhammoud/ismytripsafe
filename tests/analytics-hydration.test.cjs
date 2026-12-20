@@ -2,7 +2,7 @@ require('../scripts/typescript-worker.cjs')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const Module = require('node:module')
-const { initAnalytics } = require('../lib/analytics.ts')
+const { initAnalytics, pageType, referrerClass } = require('../lib/analytics.ts')
 const {
   isHydrationComplete,
   onHydrationComplete,
@@ -244,4 +244,24 @@ test('analytics is inert until the hardened hydration gate opens, then starts ex
     else globalThis.document = savedDocument
     if (savedNavigator === undefined) delete globalThis.navigator
   }
+})
+
+test('analytics envelope classifies public page types', () => {
+  assert.equal(pageType('/'), 'home')
+  assert.equal(pageType('/portugal/lisbon'), 'city_report')
+  assert.equal(pageType('/portugal'), 'country_hub')
+  assert.equal(pageType('/portugal/porto/nightlife'), 'nightlife_report')
+  assert.equal(pageType('/how-it-works'), 'how_it_works')
+  assert.equal(pageType('/nightlife/testimonials'), 'nightlife_guide')
+})
+
+test('analytics envelope separates search, AI, social, and direct referrers', () => {
+  const origin = 'https://ismytripsafe.com'
+  assert.equal(referrerClass('', origin), 'direct')
+  assert.equal(referrerClass('https://www.google.com/search?q=x', origin), 'google')
+  assert.equal(referrerClass('https://chatgpt.com/', origin), 'chatgpt')
+  assert.equal(referrerClass('https://www.perplexity.ai/search', origin), 'perplexity')
+  assert.equal(referrerClass('https://www.reddit.com/r/x', origin), 'social')
+  assert.equal(referrerClass('https://ismytripsafe.com/portugal', origin), 'internal')
+  assert.equal(referrerClass('https://example.com/article', origin), 'referral')
 })

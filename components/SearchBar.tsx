@@ -24,7 +24,7 @@ export function SearchBar({ onSubmit, loading, compact = false }: SearchBarProps
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!place.trim()) return
-    capture("search_submitted", { page: window.location.pathname })
+    capture("search_submitted", { page: window.location.pathname, place_selected: Boolean(placeGeo) })
     onSubmit({ place, placeGeo })
   }
 

@@ -13,6 +13,7 @@ import type { CaptureResult, PostHog } from "posthog-js";
 import { isHydrationComplete, onHydrationComplete } from "./third-party-loader";
 
 const PRODUCT = "ismytripsafe";
+const RELEASE = process.env.NEXT_PUBLIC_RELEASE || "unknown";
 const POSTHOG_KEY =
   process.env.NEXT_PUBLIC_POSTHOG_KEY ||
   "phc_BL8wa5sXcYHPTNHbDsxfXiQHTZSgxBZ9UCrSZfPyM7cB";
@@ -27,13 +28,25 @@ const GLOBAL_CLIENT_KEY = "__ismytripsafePosthog";
 const GLOBAL_QUEUE_KEY = "__ismytripsafeGrowthQueue";
 
 type AnalyticsProps = Record<string, unknown>;
-type QueuedEvent = { event: string; props: AnalyticsProps };
+type QueuedEvent = { event: string; props: AnalyticsProps; path?: string };
+type Exposure = { experiment_id: string; variant: "treatment" | "control" };
 
 let client: PostHog | null = null;
 let starting: Promise<PostHog | null> | null = null;
 let lastPageview = { path: "", at: 0 };
 let scrollMarks = new Set<number>();
 let scrollQueued = false;
+let exposure: Record<string, Exposure> = {};
+let exposurePromise: Promise<void> | null = null;
+let pageStartedAt = Date.now();
+let dwellSent = false;
+let seenImpressions = new Set<string>();
+let seenSections = new Set<string>();
+let observedCtas = new WeakSet<Element>();
+let observedSections = new WeakSet<Element>();
+let ctaImpressionObserver: IntersectionObserver | null = null;
+let sectionObserver: IntersectionObserver | null = null;
+let scanTimeout: number | null = null;
 
 function stripPath(value: string): string {
   try {
@@ -90,6 +103,126 @@ function safePath(path: string): string {
 
 function page(): string {
   return safePath(window.location.pathname);
+}
+
+const STATIC_PAGE_TYPES: Record<string, string> = {
+  about: "about",
+  credits: "credits",
+  destinations: "destinations",
+  disclaimer: "disclaimer",
+  feedback: "feedback",
+  geocode: "geocode",
+  health: "health",
+  "how-it-works": "how_it_works",
+  map: "map",
+  methodology: "methodology",
+  nightlife: "nightlife_index",
+  ops: "ops",
+  research: "research",
+  resolve: "resolve",
+  search: "search",
+  zones: "zones",
+};
+
+export function pageType(path: string): string {
+  const clean = safePath(path);
+  const segments = clean.split("/").filter(Boolean);
+  if (segments.length === 0) return "home";
+  const first = segments[0];
+  if (first === "api" || first === "ingest") return "api";
+  if (first === "nightlife") return segments.length === 1 ? "nightlife_index" : "nightlife_guide";
+  if (segments.length === 1 && Object.hasOwn(STATIC_PAGE_TYPES, first)) return STATIC_PAGE_TYPES[first];
+  if (segments.length === 1) return "country_hub";
+  if (segments.length === 2) return "city_report";
+  if (segments.length === 3 && segments[2] === "nightlife") return "nightlife_report";
+  return "other";
+}
+
+function pathDepth(path: string): number {
+  return safePath(path).split("/").filter(Boolean).length;
+}
+
+export function referrerClass(referrer = typeof document !== "undefined" ? document.referrer : "", origin = typeof window !== "undefined" ? window.location.origin : ""): string {
+  if (!referrer) return "direct";
+  try {
+    const url = new URL(referrer);
+    if (origin !== "" && url.origin === origin) return "internal";
+    const host = url.hostname.toLowerCase();
+    if (/(^|\.)google\./.test(host) || host === "google.com" || /(^|\.)google\.[a-z.]+$/.test(host)) return "google";
+    if (/(^|\.)bing\.com$/.test(host)) return "bing";
+    if (/(^|\.)duckduckgo\.com$/.test(host)) return "duckduckgo";
+    if (/(^|\.)yahoo\./.test(host) || /(^|\.)search\.yahoo\.com$/.test(host)) return "yahoo";
+    if (/(^|\.)ecosia\.org$/.test(host)) return "ecosia";
+    if (/(^|\.)(chatgpt\.com|chat\.openai\.com|openai\.com)$/.test(host)) return "chatgpt";
+    if (/(^|\.)perplexity\.ai$/.test(host)) return "perplexity";
+    if (/(^|\.)(claude\.ai|anthropic\.com)$/.test(host)) return "claude";
+    if (/(^|\.)(gemini\.google\.com|copilot\.microsoft\.com)$/.test(host)) return "ai_assistant";
+    if (/(^|\.)(facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com|reddit\.com|linkedin\.com|pinterest\.com)$/.test(host)) return "social";
+    return "referral";
+  } catch {
+    return "unknown";
+  }
+}
+
+function loadExposure(): Promise<void> {
+  if (exposurePromise !== null) return exposurePromise;
+  if (typeof fetch !== "function") return Promise.resolve();
+  exposurePromise = (async () => {
+    try {
+      const response = await fetch("/api/experiments", { cache: "no-store", credentials: "same-origin" });
+      if (!response.ok) return;
+      const data = (await response.json()) as { pages?: Record<string, unknown> };
+      const pages = data && typeof data.pages === "object" && data.pages !== null ? data.pages : {};
+      const next: Record<string, Exposure> = {};
+      for (const [rawPath, rawValue] of Object.entries(pages)) {
+        if (typeof rawPath !== "string" || rawValue === null || typeof rawValue !== "object") continue;
+        const value = rawValue as Record<string, unknown>;
+        if (typeof value.experimentId !== "string" || value.experimentId.length === 0) continue;
+        if (value.variant !== "treatment" && value.variant !== "control") continue;
+        next[safePath(rawPath)] = { experiment_id: value.experimentId.slice(0, 80), variant: value.variant };
+      }
+      exposure = next;
+    } catch {
+      // Analytics still works without experiment attribution.
+    }
+  })();
+  return exposurePromise;
+}
+
+function withEnvelope(event: string, props: AnalyticsProps, pathOverride?: string): AnalyticsProps {
+  const sourcePath = pathOverride ?? (typeof props.page === "string" ? props.page : page());
+  const path = safePath(sourcePath);
+  const output: AnalyticsProps = {
+    ...props,
+    product: PRODUCT,
+    release: RELEASE,
+    page: path,
+    page_type: pageType(path),
+    page_depth: pathDepth(path),
+    referrer_class: referrerClass(),
+  };
+  const hit = exposure[path];
+  output.in_experiment = hit !== undefined;
+  if (hit) {
+    output.experiment_id = hit.experiment_id;
+    output.variant = hit.variant;
+  }
+  if (event === "$pageview") output.referrer_class = referrerClass();
+  return output;
+}
+
+function syncSuperProps(path: string): void {
+  const active = sharedClient();
+  if (active === null) return;
+  const clean = safePath(path);
+  active.register({
+    product: PRODUCT,
+    release: RELEASE,
+    page: clean,
+    page_type: pageType(clean),
+    page_depth: pathDepth(clean),
+    referrer_class: referrerClass(),
+  });
 }
 
 function sharedWindow(): Window & Record<string, unknown> {
@@ -152,7 +285,8 @@ async function start(): Promise<PostHog | null> {
   if (starting) return starting;
   const privacy = navigator as Navigator & { globalPrivacyControl?: boolean };
   if (privacy.doNotTrack === "1" || privacy.globalPrivacyControl === true) return null;
-  starting = import("posthog-js")
+  starting = loadExposure()
+    .then(() => import("posthog-js"))
     .then(({ default: posthog }) => {
       posthog.init(POSTHOG_KEY, {
         api_host: POSTHOG_HOST,
@@ -179,12 +313,16 @@ async function start(): Promise<PostHog | null> {
         respect_dnt: true,
         before_send: beforeSend,
       });
-      posthog.register({ product: PRODUCT });
+      posthog.register({ product: PRODUCT, release: RELEASE });
       sharedWindow()[GLOBAL_CLIENT_KEY] = posthog;
       client = posthog;
+      syncSuperProps(page());
       const pending = sharedQueue();
       const batch = pending.splice(0);
-      for (const item of batch) posthog.capture(item.event, item.props);
+      for (const item of batch) {
+        const itemPath = item.path ?? (typeof item.props.page === "string" ? item.props.page : page());
+        posthog.capture(item.event, sanitizeProps(withEnvelope(item.event, item.props, itemPath)));
+      }
       return posthog;
     })
     .catch(() => null)
@@ -219,6 +357,7 @@ function launch(): void {
   // listeners; they may not run while React is hydrating.
   installClickTracking();
   installScrollTracking();
+  installEngagementTracking();
   if (wanted) {
     // A reader who scrolled or tapped early still gets analytics immediately —
     // the signal was recorded, not acted on, before hydration.
@@ -255,26 +394,31 @@ export function initAnalytics(): void {
 
 export function capture(event: string, props: AnalyticsProps = {}): void {
   if (!/^[a-z0-9_$]{1,80}$/i.test(event)) return;
-  const clean = sanitizeProps({ ...props, product: PRODUCT });
+  const path = safePath(typeof props.page === "string" ? props.page : page());
+  const clean = sanitizeProps(withEnvelope(event, props, path));
   const active = sharedClient();
   if (active) {
     active.capture(event, clean);
     return;
   }
   const pending = sharedQueue();
-  if (pending.length < MAX_QUEUE) pending.push({ event, props: clean });
+  if (pending.length < MAX_QUEUE) pending.push({ event, props: clean, path });
 }
 
 export function trackPageview(path = page()): void {
   const clean = safePath(path);
   const now = Date.now();
   if (lastPageview.path === clean && now - lastPageview.at < 1500) return;
+  const navigation = lastPageview.path === "" ? "initial" : "client";
   lastPageview = { path: clean, at: now };
   scrollMarks = new Set();
+  resetPageEngagement();
+  syncSuperProps(clean);
   capture("$pageview", {
     $current_url: `${window.location.origin}${clean}`,
     $pathname: clean,
     page: clean,
+    navigation,
   });
 }
 
@@ -286,39 +430,91 @@ function ctaFromHref(href: string): string | null {
   return null;
 }
 
+function ctaForElement(target: Element): string | null {
+  const explicit = target instanceof HTMLElement ? target.dataset.cta : undefined;
+  if (explicit) return explicit;
+  if (target instanceof HTMLAnchorElement) return ctaFromHref(target.getAttribute("href") || "");
+  return null;
+}
+
+function surfaceFor(target: Element): string {
+  const explicit = target.closest<HTMLElement>("[data-surface]")?.dataset.surface;
+  if (explicit) return explicit.slice(0, 80);
+  const section = target.closest<HTMLElement>("section[id], [data-section], header, footer, nav, aside, main");
+  if (section) {
+    if (section.id) return `section:${section.id}`.slice(0, 80);
+    if (section.dataset.section) return `section:${section.dataset.section}`.slice(0, 80);
+    return section.tagName.toLowerCase();
+  }
+  return "unknown";
+}
+
 function installClickTracking(): void {
   if (typeof document === "undefined" || document.documentElement.dataset.ithAnalyticsClick === "1") return;
   document.documentElement.dataset.ithAnalyticsClick = "1";
   document.addEventListener(
     "click",
     (event) => {
-      const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-cta], a[href]") : null;
-      if (!target) return;
-      const cta = target.dataset.cta || (target instanceof HTMLAnchorElement ? ctaFromHref(target.getAttribute("href") || "") : null);
+      const clicked = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-cta], a[href], summary") : null;
+      if (clicked === null) return;
+      const summary = clicked.tagName === "SUMMARY" ? clicked : clicked.closest("summary");
+      const details = summary?.parentElement;
+      if (details instanceof HTMLDetailsElement) {
+        const section = details.closest<HTMLElement>("section[id], [data-section]");
+        const siblings = details.parentElement ? Array.from(details.parentElement.children) : [];
+        capture("details_toggle", {
+          open: !details.open,
+          section: section?.id || section?.dataset.section || "unknown",
+          index: Math.max(0, siblings.indexOf(details)),
+          page: page(),
+        });
+      }
+      const target = clicked.closest<HTMLElement>("[data-cta], a[href]") ?? clicked;
+      const cta = ctaForElement(target);
       if (cta) {
         capture("cta_click", {
           cta,
-          surface: target.dataset.surface || "unknown",
+          surface: surfaceFor(target),
           page: page(),
         });
       }
       if (target instanceof HTMLAnchorElement) {
         const href = target.getAttribute("href") || "";
+        if (!href || href.startsWith("#") || /^(javascript|mailto|tel):/i.test(href)) return;
         try {
           const url = new URL(href, window.location.origin);
-          if (url.origin !== window.location.origin && (url.protocol === "http:" || url.protocol === "https:")) {
-            capture("outbound_click", {
-              href_host: url.hostname.slice(0, 120),
-              href_path: url.pathname.slice(0, 200),
-              page: page(),
-            });
+          if (url.protocol !== "http:" && url.protocol !== "https:") return;
+          const surface = surfaceFor(target);
+          if (url.origin === window.location.origin) {
+            if (!url.pathname.startsWith("/api/") && !url.pathname.startsWith("/ingest/") && !url.pathname.startsWith("/__clerk")) {
+              capture("link_click", {
+                href_kind: "internal",
+                href_path: url.pathname.slice(0, 200),
+                surface,
+                page: page(),
+              });
+            }
+            return;
           }
+          capture("outbound_click", {
+            href_host: url.hostname.slice(0, 120),
+            href_path: url.pathname.slice(0, 200),
+            surface,
+            page: page(),
+          });
+          capture("link_click", {
+            href_kind: "external",
+            href_host: url.hostname.slice(0, 120),
+            href_path: url.pathname.slice(0, 200),
+            surface,
+            page: page(),
+          });
         } catch {
           // ignore malformed hrefs
         }
       }
     },
-    { capture: false },
+    { capture: true },
   );
 }
 
@@ -347,4 +543,119 @@ function installScrollTracking(): void {
     },
     { passive: true },
   );
+}
+
+const CTA_TARGET_SELECTOR =
+  '[data-cta], a[href^="/?place="], a[href^="/sign-up"], a[href^="/pricing"], a[href^="/map"]';
+
+function dwellBucket(seconds: number): string {
+  if (seconds < 5) return "0-4";
+  if (seconds < 15) return "5-14";
+  if (seconds < 30) return "15-29";
+  if (seconds < 60) return "30-59";
+  if (seconds < 180) return "60-179";
+  return "180+";
+}
+
+function flushPageDwell(): void {
+  if (dwellSent || typeof document === "undefined") return;
+  dwellSent = true;
+  const seconds = Math.min(600, Math.max(0, Math.round((Date.now() - pageStartedAt) / 1000)));
+  capture("page_dwell", { page: page(), dwell_bucket: dwellBucket(seconds) });
+}
+
+function scanEngagementTargets(): void {
+  if (typeof document === "undefined") return;
+  if (ctaImpressionObserver !== null) {
+    for (const element of Array.from(document.querySelectorAll<HTMLElement>(CTA_TARGET_SELECTOR))) {
+      if (observedCtas.has(element)) continue;
+      observedCtas.add(element);
+      if (ctaForElement(element) !== null) ctaImpressionObserver.observe(element);
+    }
+  }
+  if (sectionObserver !== null) {
+    for (const element of Array.from(document.querySelectorAll<HTMLElement>("section[id], [data-section]"))) {
+      if (observedSections.has(element)) continue;
+      observedSections.add(element);
+      sectionObserver.observe(element);
+    }
+  }
+}
+
+function scheduleEngagementScan(delay = 200): void {
+  if (typeof window === "undefined") return;
+  if (scanTimeout !== null) window.clearTimeout(scanTimeout);
+  scanTimeout = window.setTimeout(() => {
+    scanTimeout = null;
+    scanEngagementTargets();
+  }, delay);
+}
+
+function resetPageEngagement(): void {
+  if (typeof window === "undefined") return;
+  pageStartedAt = Date.now();
+  dwellSent = false;
+  seenImpressions = new Set<string>();
+  seenSections = new Set<string>();
+  observedCtas = new WeakSet<Element>();
+  observedSections = new WeakSet<Element>();
+  ctaImpressionObserver?.disconnect();
+  sectionObserver?.disconnect();
+  scheduleEngagementScan(150);
+}
+
+function installEngagementTracking(): void {
+  if (
+    typeof window === "undefined" ||
+    typeof document === "undefined" ||
+    document.documentElement.dataset.ithAnalyticsEngagement === "1"
+  ) {
+    return;
+  }
+  document.documentElement.dataset.ithAnalyticsEngagement = "1";
+
+  if (typeof IntersectionObserver !== "undefined") {
+    ctaImpressionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting || entry.intersectionRatio < 0.5) continue;
+          const element = entry.target;
+          const cta = ctaForElement(element);
+          if (cta === null) continue;
+          const surface = surfaceFor(element);
+          const key = `${cta}|${surface}|${page()}`;
+          if (seenImpressions.has(key)) continue;
+          seenImpressions.add(key);
+          capture("cta_impression", { cta, surface, page: page() });
+        }
+      },
+      { threshold: [0.5] },
+    );
+    sectionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting || entry.intersectionRatio < 0.35) continue;
+          const element = entry.target as HTMLElement;
+          const id = (element.id || element.dataset.section || "").slice(0, 80);
+          if (!id) continue;
+          const key = `${id}|${page()}`;
+          if (seenSections.has(key)) continue;
+          seenSections.add(key);
+          capture("section_view", { section: id, page: page() });
+        }
+      },
+      { threshold: [0.35] },
+    );
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushPageDwell();
+  });
+  window.addEventListener("pagehide", flushPageDwell);
+
+  if (typeof MutationObserver !== "undefined" && document.body !== null) {
+    const mutations = new MutationObserver(() => scheduleEngagementScan(200));
+    mutations.observe(document.body, { childList: true, subtree: true });
+  }
+  scheduleEngagementScan(0);
 }
