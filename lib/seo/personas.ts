@@ -35,8 +35,8 @@ export interface PersonaDefinition {
   cardDescription: string
 }
 
-export const PERSONAS: readonly PersonaDefinition[] = Object.freeze([
-  Object.freeze({
+export const PERSONAS: readonly PersonaDefinition[] = [
+  {
     slug: "families",
     label: "Families",
     shortLabel: "Families",
@@ -45,8 +45,8 @@ export const PERSONAS: readonly PersonaDefinition[] = Object.freeze([
     profile: { party: "family", age: "30to49", style: "sightseeing", gender: "unspecified" },
     focus: "health care access, road safety, air quality and family-friendly districts",
     cardDescription: "Health care, road safety and child-friendly destinations",
-  }),
-  Object.freeze({
+  },
+  {
     slug: "couples",
     label: "Couples",
     shortLabel: "Couples",
@@ -55,8 +55,8 @@ export const PERSONAS: readonly PersonaDefinition[] = Object.freeze([
     profile: { party: "couple", age: "30to49", style: "sightseeing", gender: "unspecified" },
     focus: "street crime, distraction theft and safe areas for two travelers",
     cardDescription: "Street crime, scams and safe areas for two",
-  }),
-  Object.freeze({
+  },
+  {
     slug: "women",
     label: "Women",
     shortLabel: "Women",
@@ -65,8 +65,8 @@ export const PERSONAS: readonly PersonaDefinition[] = Object.freeze([
     profile: { party: "solo", age: "30to49", style: "sightseeing", gender: "female" },
     focus: "street safety after dark, sexual-violence indicators and local sentiment",
     cardDescription: "Safety after dark, local sentiment and safer districts",
-  }),
-  Object.freeze({
+  },
+  {
     slug: "solo-travelers",
     label: "Solo Travelers",
     shortLabel: "Solo",
@@ -75,8 +75,8 @@ export const PERSONAS: readonly PersonaDefinition[] = Object.freeze([
     profile: { party: "solo", age: "30to49", style: "sightseeing", gender: "unspecified" },
     focus: "street crime, transport safety and confidence traveling alone",
     cardDescription: "Street crime, transport and traveling alone",
-  }),
-])
+  },
+]
 
 const BY_SLUG = new Map(PERSONAS.map((persona) => [persona.slug, persona]))
 
