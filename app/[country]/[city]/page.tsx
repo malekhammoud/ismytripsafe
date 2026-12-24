@@ -27,6 +27,7 @@ import {
 } from "@/components/seo/shared"
 import { TrafficReport } from "@/components/report/TrafficReport"
 import { RelatedGrid } from "@/components/seo/DestinationCards"
+import { PersonaLinks } from "@/components/seo/PersonaLinks"
 import { wikimediaThumb } from "@/lib/photos"
 import { SectionNav, BackToTopPill } from "@/components/report/SectionNav"
 import type { CachedReport } from "@/lib/cache"
@@ -500,6 +501,12 @@ export default async function CityReportPage({
           />
           <RelatedGrid title="Nearby destinations" items={related.nearby.slice(0, 4)} />
           <RelatedGrid title="Similar safety profile" items={related.similarScore.slice(0, 4)} />
+
+          <PersonaLinks
+            countrySlug={meta.countrySlug}
+            countryName={meta.country}
+            heading={`Traveling to ${meta.country} as a family, couple or woman?`}
+          />
 
           {/* Keep exploring — one last, impossible-to-miss row of doors */}
           <section className="card mt-10 px-6 py-6 text-center">

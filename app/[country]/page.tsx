@@ -31,6 +31,7 @@ import {
   type Crumb,
 } from "@/components/seo/shared"
 import { TrafficReport } from "@/components/report/TrafficReport"
+import { PersonaLinks } from "@/components/seo/PersonaLinks"
 import { wikimediaThumb } from "@/lib/photos"
 import type { SafetySignal } from "@/lib/types"
 import { ArrowRight, SlidersHorizontal } from "lucide-react"
@@ -378,6 +379,8 @@ export default async function CountryHubPage({
               </DocSection>
             </ReportDoc>
           </div>
+
+          <PersonaLinks countrySlug={hub.countrySlug} countryName={hub.country} />
 
           <RegionLinks currentSlug={hub.countrySlug} region={hub.region} />
 
