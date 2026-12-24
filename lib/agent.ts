@@ -3,6 +3,8 @@ import { tmpdir } from "os"
 import type { SafetyBundle, GeoPoint, StreamEvent, SafetyEnrichment } from "./types"
 import type { WikivoyageSafety } from "./data/wikivoyage"
 import { timeLog } from "./timing"
+import { reportServerEvent } from "./ops/server"
+import { recordResearchResult, type ResearchProbeResult } from "./research-health"
 import {
   buildQueryPlan,
   searchGoogleNews,
@@ -27,9 +29,13 @@ import {
 // 28 tok/s — ~45s for one report on its own. gpt-oss-20b:free was also in this
 // list and is now gone: it only streams `delta.reasoning`, never `delta.content`,
 // so it can never satisfy the parser and just burned a slot.
+// Current free OpenRouter models, ordered fastest/most reliable first. Model
+// availability changes; keep this list short and verified. The paid fallback
+// below is cheap enough that a free-model retirement never breaks a report.
 const DEFAULT_MODELS = [
-  "nvidia/nemotron-3-nano-30b-a3b:free",
-  "nvidia/nemotron-3-super-120b-a12b:free",
+  "nvidia/nemotron-3.5-lightning:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
   "google/gemma-4-26b-a4b-it:free",
 ]
 
@@ -498,7 +504,8 @@ const CLAUDE_TIMEOUT_MS = 120_000
  */
 async function* streamClaudeCli(
   system: string,
-  user: string
+  user: string,
+  timeoutMs = CLAUDE_TIMEOUT_MS
 ): AsyncGenerator<string> {
   const text = await new Promise<string>((resolve, reject) => {
     const proc = spawn(
@@ -531,8 +538,8 @@ async function* streamClaudeCli(
     let err = ""
     const timer = setTimeout(() => {
       proc.kill("SIGKILL")
-      reject(new Error(`claude CLI timed out after ${CLAUDE_TIMEOUT_MS}ms`))
-    }, CLAUDE_TIMEOUT_MS)
+      reject(new Error(`claude CLI timed out after ${timeoutMs}ms`))
+    }, timeoutMs)
 
     proc.stdout.on("data", (d) => (out += d))
     proc.stderr.on("data", (d) => (err += d))
@@ -542,8 +549,10 @@ async function* streamClaudeCli(
     })
     proc.on("close", (code) => {
       clearTimeout(timer)
-      if (code !== 0) reject(new Error(`claude CLI exited ${code}: ${err.slice(0, 200)}`))
-      else if (!out.trim()) reject(new Error("claude CLI returned nothing"))
+      if (code !== 0) {
+        const detail = (err.trim() || out.trim()).slice(0, 300)
+        reject(new Error(`claude CLI exited ${code}${detail ? `: ${detail}` : ""}`))
+      } else if (!out.trim()) reject(new Error("claude CLI returned nothing"))
       else resolve(out)
     })
 
@@ -631,7 +640,8 @@ function buildAttempts(
   deadline: number,
   maxTokens: number,
   allowFallback = true,
-  provider?: string | null
+  provider?: string | null,
+  claudeTimeoutMs = CLAUDE_TIMEOUT_MS
 ): Array<{ label: string; stream: () => AsyncGenerator<string> }> {
   const attempts: Array<{ label: string; stream: () => AsyncGenerator<string> }> = []
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
@@ -644,7 +654,7 @@ function buildAttempts(
         stream: () => streamGeminiFlash(geminiKey, system, user, deadline, maxTokens),
       })
     }
-    attempts.push({ label: "claude-cli", stream: () => streamClaudeCli(system, user) })
+    attempts.push({ label: "claude-cli", stream: () => streamClaudeCli(system, user, claudeTimeoutMs) })
   }
 
   // If Gemini API key is configured, put Gemini Flash first (Google Anti-Gravity option)
@@ -666,7 +676,7 @@ function buildAttempts(
     // Paid models bill per token rather than drawing on the free allowance
     if (apiKey) attempts.push(...getPaidModels().map(openRouter))
     if (!attempts.some((a) => a.label === "claude-cli")) {
-      attempts.push({ label: "claude-cli", stream: () => streamClaudeCli(system, user) })
+      attempts.push({ label: "claude-cli", stream: () => streamClaudeCli(system, user, claudeTimeoutMs) })
     }
   }
   return attempts
@@ -857,6 +867,14 @@ export async function* runSafetyAgent(
       timeLog("llm.abort", Date.now() - modelStart, `${model} ${String(err).slice(0, 60)}`)
       if (enrichment) {
         // stream died after the structured block landed — ship what we have
+        const failure = `stream interrupted after JSON: ${String(err).slice(0, 200)}`
+        console.error(`[agent] ${model} ${failure}`)
+        void recordResearchResult({
+          ok: true,
+          provider: model,
+          latencyMs: Date.now() - modelStart,
+          error: failure,
+        })
         yield { type: "done" }
         return
       }
@@ -875,6 +893,12 @@ export async function* runSafetyAgent(
 
     if (enrichment) {
       timeLog("llm.total", Date.now() - modelStart, model)
+      void recordResearchResult({
+        ok: true,
+        provider: model,
+        latencyMs: Date.now() - modelStart,
+        error: null,
+      })
       yield { type: "done" }
       return
     }
@@ -882,9 +906,84 @@ export async function* runSafetyAgent(
     errors.push(`${model}: finished without a parseable START_SAFETY block`)
   }
 
+  const summary = errors.slice(-3).map((item) => item.slice(0, 260)).join(" | ") || "no model providers configured"
+  console.error(`[agent] all research models failed: ${summary}`)
+  void recordResearchResult({
+    ok: false,
+    provider: null,
+    latencyMs: null,
+    error: summary,
+  })
+  reportServerEvent({
+    source: "research",
+    severity: "error",
+    message: `All research models failed: ${summary.slice(0, 300)}`,
+    route: "/api/research",
+    context: { attempts: errors.slice(-5).map((item) => item.slice(0, 300)) },
+  })
   yield {
     type: "error",
-    message: `All research models failed. ${errors.slice(-2).join(" | ")}`,
+    message: `All research models failed. ${errors.slice(-2).map((item) => item.slice(0, 300)).join(" | ")}`,
+  }
+}
+
+/**
+ * Cheap live probe used by the ops worker and the scheduled API suite. It
+ * exercises the same provider chain a real report would use with a trivial
+ * prompt, so retired models and expired credentials are caught before a reader
+ * hits an error page.
+ */
+export async function probeResearchProvider(): Promise<ResearchProbeResult> {
+  const started = Date.now()
+  const deadline = started + 25_000
+  const apiKey = process.env.OPENROUTER_API_KEY
+  const errors: string[] = []
+  const attempts = buildAttempts(
+    apiKey,
+    "You are a health check. Reply with exactly OK and nothing else.",
+    "Reply with exactly OK.",
+    deadline,
+    12,
+    true,
+    null,
+    10_000
+  )
+  if (attempts.length === 0) {
+    return {
+      ok: false,
+      provider: null,
+      latencyMs: Date.now() - started,
+      error: "no research provider is configured",
+      attempts: [],
+    }
+  }
+
+  for (const { label: model, stream } of attempts) {
+    if (model !== "claude-cli" && Date.now() > deadline - 1_000) continue
+    try {
+      let content = ""
+      for await (const chunk of stream()) content += chunk
+      if (content.trim().length > 0) {
+        return {
+          ok: true,
+          provider: model,
+          latencyMs: Date.now() - started,
+          error: null,
+          attempts: errors,
+        }
+      }
+      errors.push(`${model}: empty response`)
+    } catch (error) {
+      errors.push(`${model}: ${String(error).slice(0, 220)}`)
+    }
+  }
+
+  return {
+    ok: false,
+    provider: null,
+    latencyMs: Date.now() - started,
+    error: errors.slice(-4).join(" | ") || "all research providers failed",
+    attempts: errors,
   }
 }
 

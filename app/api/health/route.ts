@@ -7,6 +7,7 @@
 import { constants } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 import { NextResponse } from "next/server";
+import { getResearchHealth } from "@/lib/research-health";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,10 +46,19 @@ export async function GET(request: Request): Promise<Response> {
   if (release.length === 0) {
     release = (await readFile(RELEASE_FILE, "utf8").catch(() => "")).trim().slice(0, 80);
   }
+  const researchHealth = await getResearchHealth();
+  const researchConfigured = (
+    process.env.OPENROUTER_API_KEY ??
+    process.env.OPENROUTER_KEY ??
+    process.env.GEMINI_API_KEY ??
+    process.env.GOOGLE_API_KEY ??
+    process.env.CLAUDE_CODE_OAUTH_TOKEN ??
+    ""
+  ).length > 0;
   const checks = {
     reportsDir: reports,
     refdata,
-    researchConfigured: (process.env.OPENROUTER_API_KEY ?? process.env.OPENROUTER_KEY ?? process.env.CLAUDE_CODE_OAUTH_TOKEN ?? "").length > 0,
+    researchConfigured,
   };
   const ok = reports && refdata;
   return NextResponse.json(
@@ -59,6 +69,18 @@ export async function GET(request: Request): Promise<Response> {
       uptime: Math.floor(process.uptime()),
       memory: process.memoryUsage().rss,
       checks,
+      research: {
+        openRouter: (process.env.OPENROUTER_API_KEY ?? "").length > 0,
+        gemini: (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? "").length > 0,
+        claudeCliToken: (process.env.CLAUDE_CODE_OAUTH_TOKEN ?? "").length > 0,
+        lastSuccessAt: researchHealth.lastSuccessAt,
+        lastFailureAt: researchHealth.lastFailureAt,
+        lastError: researchHealth.lastError,
+        lastProbeAt: researchHealth.lastProbeAt,
+        lastProbeOk: researchHealth.lastProbeOk,
+        lastProbeProvider: researchHealth.lastProbeProvider,
+        lastProbeError: researchHealth.lastProbeError,
+      },
     },
     { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store" } },
   );

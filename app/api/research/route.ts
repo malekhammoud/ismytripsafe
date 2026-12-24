@@ -7,6 +7,7 @@ import { cacheKey, readCache, readCacheAnyAge, readStale, writeCache } from "@/l
 import { pathForGeo } from "@/lib/reports"
 import { pingIndexNow } from "@/lib/seo/indexnow"
 import { computeSafetyIndex, attachResearchSignals } from "@/lib/scoring"
+import { reportServerEvent } from "@/lib/ops/server"
 import type { SafetyQuery, StreamEvent, SafetyEnrichment, GeoPoint } from "@/lib/types"
 
 export const maxDuration = 300
@@ -307,7 +308,16 @@ export async function POST(request: Request) {
           send(completion)
         }
       } catch (err) {
-        send({ type: "error", message: String(err) })
+        const message = err instanceof Error ? err.message : String(err)
+        console.error(`[research] request failed: ${message.slice(0, 500)}`)
+        reportServerEvent({
+          source: "research.route",
+          severity: "error",
+          message: `Research route failed: ${message.slice(0, 300)}`,
+          route: "/api/research",
+          method: "POST",
+        })
+        send({ type: "error", message })
       } finally {
         if (!closed) {
           closed = true
@@ -320,7 +330,17 @@ export async function POST(request: Request) {
   // Runs once the stream is done — the reader is already served by this point.
   after(async () => {
     for (const task of background) {
-      await task().catch(() => {})
+      await task().catch((error) => {
+        const message = error instanceof Error ? error.message : String(error)
+        console.error(`[research] background task failed: ${message.slice(0, 300)}`)
+        reportServerEvent({
+          source: "research.background",
+          severity: "warning",
+          message: `Research background task failed: ${message.slice(0, 300)}`,
+          route: "/api/research",
+          method: "POST",
+        })
+      })
     }
   })
 
